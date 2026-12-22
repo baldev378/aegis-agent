@@ -1,0 +1,42 @@
+name: Aegis Autonomous A11y Agent
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: 'Target Website URL to Audit and Remediate'
+        required: true
+        default: 'https://percivalclo.com'
+
+jobs:
+  audit-and-remediate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Install Playwright Chromium Browser
+        run: npx playwright install chromium --with-deps
+
+      - name: Execute Aegis Deep-Tech Agent
+        run: node bin/agent.js ${{ github.event.inputs.target_url || 'https://percivalclo.com' }}
+
+      - name: Upload Remediation Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: aegis-remediation-patch
+          path: |
+            PR_DESCRIPTION.md
+            REMEDIATION.patch
+            RemediatedComponent.tsx
