@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       target_url:
-        description: 'Target Website URL to Audit and Remediate'
+        description: 'Target Website URL to Audit'
         required: true
         default: 'https://percivalclo.com'
 
@@ -28,6 +28,9 @@ jobs:
 
       - name: Install Playwright Chromium Browser
         run: npx playwright install chromium --with-deps
+
+      - name: Run Integrity & File Linkage Tests
+        run: npm test
 
       - name: Execute Aegis Deep-Tech Agent
         run: node bin/agent.js ${{ github.event.inputs.target_url || 'https://percivalclo.com' }}
