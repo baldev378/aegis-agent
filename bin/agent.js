@@ -54,3 +54,7 @@ runAegisAutonomousAudit().catch((err) => {
   console.error('[AEGIS Run Error]:', err);
   process.exit(1);
 });
+runAegisAutonomousAudit().catch((err) => {
+  console.error('[AEGIS Run Error]:', err);
+  process.exit(1);
+});
