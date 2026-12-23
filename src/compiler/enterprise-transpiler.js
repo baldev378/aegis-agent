@@ -1,183 +1,188 @@
 /**
- * AEGIS Autonomous Accessibility Neural Compiler
- * Module: Enterprise AST Transpiler (Babel AST Transpilation Engine)
+ * AEGIS Enterprise Babel AST Neural Transpiler
+ * Programmatically remediates accessibility violations in React JSX/TSX.
  */
 
-import parser from '@babel/parser';
+import { parse } from '@babel/parser';
 import traversePkg from '@babel/traverse';
-import generatorPkg from '@babel/generator';
+import generatePkg from '@babel/generator';
 import * as t from '@babel/types';
 
 const traverse = traversePkg.default || traversePkg;
-const generate = generatorPkg.default || generatorPkg;
-
-export function generateASTFromSource(code) {
-  return parser.parse(code, {
-    sourceType: 'module',
-    plugins: ['jsx', 'typescript'],
-  });
-}
-
-export function parseSourceToAST(code) {
-  return generateASTFromSource(code);
-}
-
-export function generateSourceFromAST(ast) {
-  return generate(ast, { retainLines: false, compact: false }).code;
-}
-
-export function generateCodeFromAST(ast) {
-  return generateSourceFromAST(ast);
-}
+const generate = generatePkg.default || generatePkg;
 
 export class EnterpriseASTTranspiler {
-  constructor() {
-    this.lowContrastTailwindMap = {
-      'text-gray-300': 'text-gray-700',
-      'text-gray-400': 'text-gray-800',
-      'text-slate-300': 'text-slate-700',
-      'text-slate-400': 'text-slate-800',
-      'text-zinc-300': 'text-zinc-700',
-      'text-zinc-400': 'text-zinc-800',
-      'text-neutral-300': 'text-neutral-700',
-      'text-neutral-400': 'text-neutral-800',
-    };
+  constructor(options = {}) {
+    this.options = options;
   }
 
-  transpileFile(sourceCode, filePath = 'Component.tsx') {
-    const ast = generateASTFromSource(sourceCode);
-    const appliedFixes = [];
-
-    traverse(ast, {
-      JSXOpeningElement: (path) => {
-        const elementName = path.node.name.name;
-
-        // Rule 1: Convert clickable div/span to <button>
-        if (elementName === 'div' || elementName === 'span') {
-          const hasClick = path.node.attributes.some(
-            attr => t.isJSXAttribute(attr) && attr.name.name === 'onClick'
-          );
-          const hasRole = path.node.attributes.some(
-            attr => t.isJSXAttribute(attr) && attr.name.name === 'role'
-          );
-
-          if (hasClick && !hasRole) {
-            path.node.name.name = 'button';
-            if (path.parent.closingElement) {
-              path.parent.closingElement.name.name = 'button';
-            }
-            path.node.attributes.push(
-              t.jsxAttribute(t.jsxIdentifier('type'), t.stringLiteral('button'))
-            );
-            appliedFixes.push({
-              rule: 'WCAG_2_1_1_KEYBOARD',
-              element: elementName,
-              description: `Converted non-semantic <${elementName}> with onClick to semantic <button type="button">`,
-            });
-          }
-        }
-
-        // Rule 2: Ensure role="button" elements have onKeyDown handler
-        if (elementName === 'div' || elementName === 'span') {
-          const roleAttr = path.node.attributes.find(
-            attr => t.isJSXAttribute(attr) && attr.name.name === 'role' && attr.value?.value === 'button'
-          );
-          const hasKeyDown = path.node.attributes.some(
-            attr => t.isJSXAttribute(attr) && (attr.name.name === 'onKeyDown' || attr.name.name === 'onKeyUp')
-          );
-
-          if (roleAttr && !hasKeyDown) {
-            const keyHandlerAST = t.jsxAttribute(
-              t.jsxIdentifier('onKeyDown'),
-              t.jsxExpressionContainer(
-                t.arrowFunctionExpression(
-                  [t.identifier('e')],
-                  t.blockStatement([
-                    t.ifStatement(
-                      t.logicalExpression(
-                        '||',
-                        t.binaryExpression('===', t.memberExpression(t.identifier('e'), t.identifier('key')), t.stringLiteral('Enter')),
-                        t.binaryExpression('===', t.memberExpression(t.identifier('e'), t.identifier('key')), t.stringLiteral(' '))
-                      ),
-                      t.blockStatement([
-                        t.expressionStatement(t.callExpression(t.memberExpression(t.identifier('e'), t.identifier('preventDefault')), [])),
-                        t.expressionStatement(t.callExpression(t.memberExpression(t.memberExpression(t.identifier('e'), t.identifier('currentTarget')), t.identifier('click')), [])),
-                      ])
-                    ),
-                  ])
-                )
-              )
-            );
-            path.node.attributes.push(keyHandlerAST);
-            appliedFixes.push({
-              rule: 'WCAG_2_1_1_KEYBOARD_LISTENER',
-              element: elementName,
-              description: 'Synthesized onKeyDown keyboard handler for role="button"',
-            });
-          }
-        }
-
-        // Rule 3: Isolate decorative SVGs with aria-hidden="true"
-        if (elementName === 'svg') {
-          const hasAriaHidden = path.node.attributes.some(
-            attr => t.isJSXAttribute(attr) && attr.name.name === 'aria-hidden'
-          );
-          const hasAriaLabel = path.node.attributes.some(
-            attr => t.isJSXAttribute(attr) && (attr.name.name === 'aria-label' || attr.name.name === 'aria-labelledby')
-          );
-
-          if (!hasAriaHidden && !hasAriaLabel) {
-            path.node.attributes.push(
-              t.jsxAttribute(t.jsxIdentifier('aria-hidden'), t.stringLiteral('true'))
-            );
-            appliedFixes.push({
-              rule: 'WCAG_1_1_1_NON_TEXT',
-              element: 'svg',
-              description: 'Added aria-hidden="true" to unlabelled decorative SVG',
-            });
-          }
-        }
-
-        // Rule 4: Fix low-contrast Tailwind tokens
-        const classAttr = path.node.attributes.find(
-          attr => t.isJSXAttribute(attr) && (attr.name.name === 'className' || attr.name.name === 'class')
-        );
-        if (classAttr && t.isStringLiteral(classAttr.value)) {
-          let classList = classAttr.value.value.split(/\s+/);
-          let modified = false;
-          classList = classList.map(cls => {
-            if (this.lowContrastTailwindMap[cls]) {
-              modified = true;
-              return this.lowContrastTailwindMap[cls];
-            }
-            return cls;
-          });
-
-          if (modified) {
-            classAttr.value.value = classList.join(' ');
-            appliedFixes.push({
-              rule: 'WCAG_1_4_3_CONTRAST',
-              element: elementName,
-              description: 'Upgraded low-contrast Tailwind text utility classes to accessible equivalents',
-            });
-          }
-        }
-      },
-    });
-
-    const remediatedCode = generateSourceFromAST(ast);
-
-    return {
-      code: remediatedCode,
-      appliedFixes,
-      hasChanges: appliedFixes.length > 0,
-      filePath,
-    };
+  transpile(code, options = {}) {
+    return transpileSourceCode(code, options);
   }
 
-  transpileComponent(code, filePath) {
-    return this.transpileFile(code, filePath);
+  transpileSourceCode(code, options = {}) {
+    return transpileSourceCode(code, options);
   }
 }
 
 export const EnterpriseTranspiler = EnterpriseASTTranspiler;
+
+/**
+ * Transpiles source code applying WCAG 2.2 Level AA / ARIA 1.2 transformations
+ */
+export function transpileSourceCode(code, options = {}) {
+  let modified = false;
+  let remediationCount = 0;
+
+  const ast = parse(code, {
+    sourceType: 'module',
+    plugins: ['jsx', 'typescript']
+  });
+
+  let lastHeadingLevel = 0;
+
+  traverse(ast, {
+    JSXElement(path) {
+      const opening = path.node.openingElement;
+      const tagName = opening.name.name;
+
+      // 1. Heading Hierarchy Normalization (h1 -> h3 corrected to h1 -> h2)
+      if (/^h[1-6]$/i.test(tagName)) {
+        const currentLevel = parseInt(tagName[1], 10);
+        if (lastHeadingLevel > 0 && currentLevel > lastHeadingLevel + 1) {
+          const correctedLevel = lastHeadingLevel + 1;
+          const newName = `h${correctedLevel}`;
+          opening.name.name = newName;
+          if (path.node.closingElement) {
+            path.node.closingElement.name.name = newName;
+          }
+          lastHeadingLevel = correctedLevel;
+          modified = true;
+          remediationCount++;
+        } else {
+          lastHeadingLevel = currentLevel;
+        }
+      }
+
+      // 2. Interactive Div/Span Synthesis (role="button", tabIndex={0}, onKeyDown)
+      if (['div', 'span', 'a'].includes(tagName)) {
+        const hasOnClick = opening.attributes.some(
+          attr => t.isJSXAttribute(attr) && attr.name.name === 'onClick'
+        );
+
+        if (hasOnClick) {
+          // Ensure role="button"
+          const hasRole = opening.attributes.some(
+            attr => t.isJSXAttribute(attr) && attr.name.name === 'role'
+          );
+          if (!hasRole) {
+            opening.attributes.push(
+              t.jsxAttribute(t.jsxIdentifier('role'), t.stringLiteral('button'))
+            );
+            modified = true;
+            remediationCount++;
+          }
+
+          // Ensure tabIndex={0}
+          const hasTabIndex = opening.attributes.some(
+            attr => t.isJSXAttribute(attr) && attr.name.name === 'tabIndex'
+          );
+          if (!hasTabIndex) {
+            opening.attributes.push(
+              t.jsxAttribute(
+                t.jsxIdentifier('tabIndex'),
+                t.jsxExpressionContainer(t.numericLiteral(0))
+              )
+            );
+            modified = true;
+            remediationCount++;
+          }
+
+          // Ensure onKeyDown
+          const hasKeyDown = opening.attributes.some(
+            attr => t.isJSXAttribute(attr) && (attr.name.name === 'onKeyDown' || attr.name.name === 'onKeyPress')
+          );
+          if (!hasKeyDown) {
+            const keydownHandlerCode = `(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); } }`;
+            const parsedHandler = parse(keydownHandlerCode).program.body[0].expression;
+            opening.attributes.push(
+              t.jsxAttribute(
+                t.jsxIdentifier('onKeyDown'),
+                t.jsxExpressionContainer(parsedHandler)
+              )
+            );
+            modified = true;
+            remediationCount++;
+          }
+        }
+      }
+
+      // 3. SVG Isolation (aria-hidden="true" & focusable="false")
+      if (tagName === 'svg') {
+        const hasAriaHidden = opening.attributes.some(
+          attr => t.isJSXAttribute(attr) && attr.name.name === 'aria-hidden'
+        );
+        const hasAriaLabel = opening.attributes.some(
+          attr => t.isJSXAttribute(attr) && (attr.name.name === 'aria-label' || attr.name.name === 'aria-labelledby')
+        );
+
+        if (!hasAriaHidden && !hasAriaLabel) {
+          opening.attributes.push(
+            t.jsxAttribute(t.jsxIdentifier('aria-hidden'), t.stringLiteral('true'))
+          );
+          opening.attributes.push(
+            t.jsxAttribute(t.jsxIdentifier('focusable'), t.stringLiteral('false'))
+          );
+          modified = true;
+          remediationCount++;
+        }
+      }
+
+      // 4. Form Controls Labeling
+      if (tagName === 'input') {
+        const hasAriaLabel = opening.attributes.some(
+          attr => t.isJSXAttribute(attr) && (attr.name.name === 'aria-label' || attr.name.name === 'aria-labelledby' || attr.name.name === 'id')
+        );
+        if (!hasAriaLabel) {
+          opening.attributes.push(
+            t.jsxAttribute(t.jsxIdentifier('aria-label'), t.stringLiteral('Input field'))
+          );
+          modified = true;
+          remediationCount++;
+        }
+      }
+
+      // 5. Tailwind Contrast Token Remediation (text-gray-400 -> text-gray-700)
+      opening.attributes.forEach(attr => {
+        if (t.isJSXAttribute(attr) && (attr.name.name === 'className' || attr.name.name === 'class')) {
+          if (t.isStringLiteral(attr.value)) {
+            const originalVal = attr.value.value;
+            const replacedVal = originalVal
+              .replace(/\btext-gray-400\b/g, 'text-gray-700')
+              .replace(/\btext-gray-300\b/g, 'text-gray-700')
+              .replace(/\btext-gray-200\b/g, 'text-gray-800')
+              .replace(/\btext-slate-400\b/g, 'text-slate-700')
+              .replace(/\btext-zinc-400\b/g, 'text-zinc-700');
+
+            if (originalVal !== replacedVal) {
+              attr.value.value = replacedVal;
+              modified = true;
+              remediationCount++;
+            }
+          }
+        }
+      });
+    }
+  });
+
+  const output = generate(ast, { retainLines: false }, code);
+
+  return {
+    code: output.code,
+    ast,
+    modified,
+    remediationCount
+  };
+}
+
+export const transpileAST = transpileSourceCode;
