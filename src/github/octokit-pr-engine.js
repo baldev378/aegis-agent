@@ -1,23 +1,14 @@
 /**
  * AEGIS Autonomous Accessibility Neural Compiler
- * Module: Octokit PR Engine (GitHub REST API Git Database Client)
- * Zero third-party dependency client utilizing native global fetch.
+ * Module: Octokit PR Engine (GitHub REST API Client)
  */
 
 export class OctokitPREngine {
-  /**
-   * @param {string} token - GitHub PAT or Actions GITHUB_TOKEN
-   * @param {string} [baseUrl='https://api.github.com']
-   */
   constructor(token, baseUrl = 'https://api.github.com') {
     this.token = token;
     this.baseUrl = baseUrl.replace(/\/$/, '');
   }
 
-  /**
-   * Internal request helper for GitHub REST API v3.
-   * @private
-   */
   async _request(endpoint, options = {}) {
     if (!this.token) {
       throw new Error('OCTOKIT_AUTH_ERROR: GITHUB_TOKEN is required for remote operations.');
@@ -42,12 +33,6 @@ export class OctokitPREngine {
     return response.status === 204 ? null : response.json();
   }
 
-  /**
-   * Fetches the default branch reference SHA for a repository.
-   * @param {string} owner
-   * @param {string} repo
-   * @returns {Promise<{ branch: string, sha: string }>}
-   */
   async getDefaultBranchRef(owner, repo) {
     const repoData = await this._request(`/repos/${owner}/${repo}`);
     const defaultBranch = repoData.default_branch || 'main';
@@ -58,13 +43,6 @@ export class OctokitPREngine {
     };
   }
 
-  /**
-   * Creates a new Git branch reference.
-   * @param {string} owner
-   * @param {string} repo
-   * @param {string} branchName
-   * @param {string} baseSha
-   */
   async createBranch(owner, repo, branchName, baseSha) {
     return this._request(`/repos/${owner}/${repo}/git/refs`, {
       method: 'POST',
@@ -75,18 +53,10 @@ export class OctokitPREngine {
     });
   }
 
-  /**
-   * Creates Git blobs and a Git Tree object for modified files.
-   * @param {string} owner
-   * @param {string} repo
-   * @param {string} baseTreeSha
-   * @param {Array<{ path: string, content: string }>} files
-   * @returns {Promise<string>} Created Tree SHA
-   */
   async createTree(owner, repo, baseTreeSha, files) {
     const treePayload = files.map(file => ({
       path: file.path,
-      mode: '100644', // standard file mode
+      mode: '100644',
       type: 'blob',
       content: file.content,
     }));
@@ -102,15 +72,6 @@ export class OctokitPREngine {
     return result.sha;
   }
 
-  /**
-   * Creates an atomic commit pointing to a tree object.
-   * @param {string} owner
-   * @param {string} repo
-   * @param {string} message
-   * @param {string} treeSha
-   * @param {string} parentSha
-   * @returns {Promise<string>} Created Commit SHA
-   */
   async createCommit(owner, repo, message, treeSha, parentSha) {
     const result = await this._request(`/repos/${owner}/${repo}/git/commits`, {
       method: 'POST',
@@ -124,13 +85,6 @@ export class OctokitPREngine {
     return result.sha;
   }
 
-  /**
-   * Updates a Git branch reference to point to a new commit SHA.
-   * @param {string} owner
-   * @param {string} repo
-   * @param {string} branchName
-   * @param {string} commitSha
-   */
   async updateBranchRef(owner, repo, branchName, commitSha) {
     return this._request(`/repos/${owner}/${repo}/git/refs/heads/${branchName}`, {
       method: 'PATCH',
@@ -141,13 +95,6 @@ export class OctokitPREngine {
     });
   }
 
-  /**
-   * Opens an automated GitHub Pull Request.
-   * @param {string} owner
-   * @param {string} repo
-   * @param {{ title: string, head: string, base: string, body: string }} prData
-   * @returns {Promise<{ number: number, html_url: string, id: number }>}
-   */
   async createPullRequest(owner, repo, { title, head, base, body }) {
     return this._request(`/repos/${owner}/${repo}/pulls`, {
       method: 'POST',
@@ -161,18 +108,10 @@ export class OctokitPREngine {
     });
   }
 
-  /**
-   * Adds automated inline review comments on specific remediated lines.
-   * @param {string} owner
-   * @param {string} repo
-   * @param {number} pullNumber
-   * @param {string} commitId
-   * @param {Array<{ path: string, line: number, body: string }>} comments
-   */
   async addReviewComments(owner, repo, pullNumber, commitId, comments) {
     if (!comments || comments.length === 0) return [];
 
-    const review = await this._request(`/repos/${owner}/${repo}/pulls/${pullNumber}/reviews`, {
+    return this._request(`/repos/${owner}/${repo}/pulls/${pullNumber}/reviews`, {
       method: 'POST',
       body: JSON.stringify({
         commit_id: commitId,
@@ -185,23 +124,8 @@ export class OctokitPREngine {
         })),
       }),
     });
-
-    return review;
   }
 
-  /**
-   * High-level orchestrator: Stages files, commits to branch, opens PR, and posts review comments.
-   * @param {{
-   *   owner: string,
-   *   repo: string,
-   *   branchName: string,
-   *   commitMessage: string,
-   *   prTitle: string,
-   *   prBody: string,
-   *   files: Array<{ path: string, content: string }>,
-   *   reviewComments?: Array<{ path: string, line: number, body: string }>
-   * }} params
-   */
   async dispatchRemediationPipeline({
     owner,
     repo,
@@ -230,7 +154,7 @@ export class OctokitPREngine {
       try {
         await this.addReviewComments(owner, repo, pr.number, commitSha, reviewComments);
       } catch (err) {
-        console.warn(`[AEGIS-PR-DISPATCHER] Inline review comments warning: ${err.message}`);
+        console.warn(`[AEGIS-PR-DISPATCHER] Inline review comments notice: ${err.message}`);
       }
     }
 
