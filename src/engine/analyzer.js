@@ -3,8 +3,8 @@
  */
 export function calculateAPCA(txt, bg) {
   const sRGBtoY = (rgb) => {
-    const [r, g, b] = rgb.map(v => Math.pow(v / 255.0, 2.4));
-    return 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
+    const [r, g, b] = rgb.map((v) => Math.pow(v / 255.0, 2.4));
+    return 0.2126729 * r + 0.7151522 * g + 0.072175 * b;
   };
 
   const yTxt = sRGBtoY(txt);
