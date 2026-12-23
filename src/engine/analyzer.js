@@ -27,8 +27,8 @@ export function calculateAPCA(txtRgb, bgRgb) {
     sapc = (Math.pow(clampYBg, 0.56) - Math.pow(clampYTxt, 0.57)) * 1.14;
     return (sapc - 0.027) * 100;
   } else {
-    sapc = (Math.pow(clampYTxt, 0.62) - Math.pow(clampYBg, 0.65)) * 1.14;
-    return (sapc - 0.027) * 100;
+    sapc = (Math.pow(clampYBg, 0.65) - Math.pow(clampYTxt, 0.62)) * 1.14;
+    return (sapc + 0.027) * 100;
   }
 }
 
