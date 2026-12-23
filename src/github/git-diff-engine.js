@@ -1,15 +1,8 @@
 /**
  * AEGIS Autonomous Accessibility Neural Compiler
  * Module: Git Diff Engine (Unified Diff & Patch Generator)
- * Standard: Unified Format (RFC 3284 / POSIX diff -u)
  */
 
-/**
- * Computes Longest Common Subsequence (LCS) matrix between old and new lines.
- * @param {string[]} oldLines
- * @param {string[]} newLines
- * @returns {number[][]}
- */
 function computeLCSMatrix(oldLines, newLines) {
   const m = oldLines.length;
   const n = newLines.length;
@@ -28,13 +21,6 @@ function computeLCSMatrix(oldLines, newLines) {
   return matrix;
 }
 
-/**
- * Backtracks LCS matrix to generate line-level edit script.
- * @param {number[][]} matrix
- * @param {string[]} oldLines
- * @param {string[]} newLines
- * @returns {Array<{ type: 'keep'|'add'|'del', line: string, oldIdx: number, newIdx: number }>}
- */
 function generateEditScript(matrix, oldLines, newLines) {
   let i = oldLines.length;
   let j = newLines.length;
@@ -57,25 +43,16 @@ function generateEditScript(matrix, oldLines, newLines) {
   return script;
 }
 
-/**
- * Groups edit script into unified diff hunks with context lines.
- * @param {Array<{ type: 'keep'|'add'|'del', line: string, oldIdx: number, newIdx: number }>} script
- * @param {number} contextLines - Number of context lines surrounding edits (default: 3)
- * @returns {Array<{ oldStart: number, oldLines: number, newStart: number, newLines: number, lines: string[] }>}
- */
 function buildHunks(script, contextLines = 3) {
   const hunks = [];
   const changes = [];
 
   script.forEach((item, idx) => {
-    if (item.type !== 'keep') {
-      changes.push(idx);
-    }
+    if (item.type !== 'keep') changes.push(idx);
   });
 
   if (changes.length === 0) return hunks;
 
-  // Group edits within (2 * contextLines) into contiguous clusters
   const clusters = [];
   let currentCluster = [changes[0]];
 
@@ -106,7 +83,6 @@ function buildHunks(script, contextLines = 3) {
     let newLineCount = 0;
     const formattedLines = [];
 
-    // Determine starting line numbers from first item in hunk
     const firstItem = hunkSlice[0];
     if (firstItem.oldIdx > 0) oldStart = firstItem.oldIdx;
     if (firstItem.newIdx > 0) newStart = firstItem.newIdx;
@@ -137,13 +113,6 @@ function buildHunks(script, contextLines = 3) {
   return hunks;
 }
 
-/**
- * Generates unified diff patch for a single file.
- * @param {string} filePath - Path to file (e.g. 'src/components/Header.tsx')
- * @param {string} oldContent - Original file source
- * @param {string} newContent - Remediated file source
- * @returns {{ patch: string, additions: number, deletions: number, hasChanges: boolean }}
- */
 export function createUnifiedDiff(filePath, oldContent, newContent) {
   const normOld = (oldContent || '').replace(/\r\n/g, '\n');
   const normNew = (newContent || '').replace(/\r\n/g, '\n');
@@ -187,11 +156,6 @@ export function createUnifiedDiff(filePath, oldContent, newContent) {
   };
 }
 
-/**
- * Generates multi-file patch and global statistics.
- * @param {Array<{ filePath: string, oldContent: string, newContent: string }>} files
- * @returns {{ fullPatch: string, totalAdditions: number, totalDeletions: number, filesChanged: number, fileSummaries: Array<{ filePath: string, additions: number, deletions: number }> }}
- */
 export function createMultiFilePatch(files) {
   const fileSummaries = [];
   const patchSegments = [];
