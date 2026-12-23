@@ -3,10 +3,6 @@
  * Module: Low-Level CDP AXTree & Shadow DOM Engine
  */
 
-/**
- * Captures full W3C Accessibility Tree over Chrome DevTools Protocol.
- * @param {import('playwright').Page} page
- */
 export async function captureFullAXTree(page) {
   const client = await page.context().newCDPSession(page);
   await client.send('Accessibility.enable');
@@ -18,11 +14,7 @@ export async function captureFullAXTree(page) {
   return axTree;
 }
 
-/**
- * Deep traversal across Shadow DOM roots and nested iframes.
- * @param {import('playwright').Page} page
- */
-export async function traverseShadowAndIframeDOM(page) {
+export async function traverseShadowDOM(page) {
   return page.evaluate(() => {
     const collectedNodes = [];
 
@@ -55,14 +47,8 @@ export async function traverseShadowAndIframeDOM(page) {
   });
 }
 
-export const traverseShadowDOM = traverseShadowAndIframeDOM;
-export const traverseIframes = traverseShadowAndIframeDOM;
+export const traverseShadowAndIframeDOM = traverseShadowDOM;
 
-/**
- * Simulates modal keyboard focus-trap invariants.
- * @param {import('playwright').Page} page
- * @param {string} containerSelector
- */
 export async function simulateFocusTrap(page, containerSelector) {
   return page.evaluate((selector) => {
     const container = document.querySelector(selector);
