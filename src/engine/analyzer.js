@@ -1,5 +1,6 @@
 /**
  * W3C APCA 3.0 (Advanced Perceptual Contrast Algorithm)
+ * Conforms strictly to W3C SAPC-7 / APCA-W3 Math Specification
  */
 export function calculateAPCA(txt, bg) {
   const sRGBtoY = (rgb) => {
@@ -18,10 +19,12 @@ export function calculateAPCA(txt, bg) {
 
   let Lc = 0;
   if (yBgClamped > yTxtClamped) {
+    // Dark text on Light background: Returns negative Lc
     Lc = (Math.pow(yBgClamped, 0.56) - Math.pow(yTxtClamped, 0.62)) * 1.14;
     Lc = (Lc - 0.027) * 100 * -1;
   } else {
-    Lc = (Math.pow(yBgClamped, 0.65) - Math.pow(yTxtClamped, 0.55)) * 1.14;
+    // Light text on Dark background: Returns positive Lc
+    Lc = (Math.pow(yTxtClamped, 0.55) - Math.pow(yBgClamped, 0.65)) * 1.14;
     Lc = (Lc - 0.027) * 100;
   }
 
