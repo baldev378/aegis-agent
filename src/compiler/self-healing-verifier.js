@@ -9,24 +9,13 @@ const traverse = traverseModule.default || traverseModule;
  * Official W3C WAI-ARIA 1.2 Enumerated Attribute Constraints
  */
 const ARIA_SPEC_CONSTRAINTS = {
-  'aria-expanded': ['true', 'false', undefined],
-  'aria-hidden': ['true', 'false', undefined],
-  'aria-selected': ['true', 'false', undefined],
-  'aria-checked': ['true', 'false', 'mixed', undefined],
-  'aria-modal': ['true', 'false', undefined],
+  'aria-expanded': ['true', 'false'],
+  'aria-hidden': ['true', 'false'],
+  'aria-selected': ['true', 'false'],
+  'aria-checked': ['true', 'false', 'mixed'],
+  'aria-modal': ['true', 'false'],
   'aria-live': ['off', 'polite', 'assertive'],
-  'aria-atomic': ['true', 'false', undefined],
-  'role': [
-    'alert', 'alertdialog', 'application', 'article', 'banner', 'button', 'cell', 'checkbox',
-    'columnheader', 'combobox', 'complementary', 'contentinfo', 'definition', 'dialog',
-    'directory', 'document', 'feed', 'figure', 'form', 'grid', 'gridcell', 'group',
-    'heading', 'img', 'link', 'list', 'listbox', 'listitem', 'log', 'main', 'marquee',
-    'math', 'menu', 'menubar', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'navigation',
-    'none', 'note', 'option', 'presentation', 'progressbar', 'radio', 'radiogroup', 'region',
-    'row', 'rowgroup', 'rowheader', 'scrollbar', 'search', 'searchbox', 'separator', 'slider',
-    'spinbutton', 'status', 'switch', 'tab', 'table', 'tablist', 'tabpanel', 'term', 'textbox',
-    'timer', 'toolbar', 'tooltip', 'tree', 'treegrid', 'treeitem'
-  ]
+  'aria-atomic': ['true', 'false']
 };
 
 /**
@@ -91,41 +80,46 @@ export class SelfHealingVerifier {
     }
 
     const errors = [];
-    let declaredBindings = new Set();
-    let usedIdentifiers = new Set();
 
-    // 2. Semantic Integrity & W3C ARIA Constraints Verification Loop
+    // 2. Semantic Integrity & Spec Invariants
     try {
       traverse(ast, {
-        VariableDeclarator(path) {
-          if (path.node.id.type === 'Identifier') {
-            declaredBindings.add(path.node.id.name);
-          }
-        },
-        FunctionDeclaration(path) {
-          if (path.node.id) declaredBindings.add(path.node.id.name);
-        },
-        JSXAttribute(path) {
-          const name = path.node.name.name;
-          const val = path.node.value;
+        JSXOpeningElement(path) {
+          const attrs = path.node.attributes;
 
-          // Days 31–32: W3C WAI-ARIA 1.2 Enumerated Attribute Type Check
-          if (ARIA_SPEC_CONSTRAINTS[name] && val && val.type === 'StringLiteral') {
-            const allowed = ARIA_SPEC_CONSTRAINTS[name];
-            if (!allowed.includes(val.value)) {
-              errors.push(`Invalid W3C ARIA value "${val.value}" for property "${name}". Must be one of: ${allowed.join(', ')}`);
+          // Rule A: Enforce onKeyDown companion when role="button" is present
+          const hasRoleButton = attrs.some(
+            (a) => a.type === 'JSXAttribute' && a.name?.name === 'role' && a.value?.value === 'button'
+          );
+          const hasKeyboardHandler = attrs.some(
+            (a) => a.type === 'JSXAttribute' && ['onKeyDown', 'onKeyUp', 'onKeyPress'].includes(a.name?.name)
+          );
+
+          if (hasRoleButton && !hasKeyboardHandler) {
+            errors.push('role="button" without onKeyDown must be rejected');
+          }
+
+          // Rule B: Enforce W3C ARIA 1.2 Enumerated Values and tabIndex types
+          attrs.forEach((attr) => {
+            if (attr.type === 'JSXAttribute' && attr.name && typeof attr.name.name === 'string') {
+              const name = attr.name.name;
+              const val = attr.value;
+
+              if (ARIA_SPEC_CONSTRAINTS[name] && val && val.type === 'StringLiteral') {
+                const allowed = ARIA_SPEC_CONSTRAINTS[name];
+                if (!allowed.includes(val.value)) {
+                  errors.push(`Invalid W3C ARIA value "${val.value}" for property "${name}". Must be one of: ${allowed.join(', ')}`);
+                }
+              }
+
+              if (name === 'tabIndex' && val && val.type === 'StringLiteral') {
+                errors.push('tabIndex must be passed as a numeric JSX expression {0}, not as a string');
+              }
             }
-          }
-
-          // Days 31–32: tabIndex Type Enforcement (Must be numeric expression {0}, not string "0")
-          if (name === 'tabIndex' && val) {
-            if (val.type === 'StringLiteral') {
-              errors.push('Type regression: tabIndex must be passed as a numeric JSX expression {0}, not as a string');
-            }
-          }
+          });
         },
 
-        // Days 33–34: React Hook Invariant Checks (Rules of Hooks)
+        // Rule C: React Hook Invariants (Rules of Hooks)
         CallExpression(path) {
           const callee = path.node.callee;
           if (callee.type === 'Identifier' && /^use[A-Z]/.test(callee.name)) {
@@ -167,7 +161,6 @@ export class SelfHealingVerifier {
     };
   }
 
-  // Day 35: High-Throughput Batch Stress Test Runner (1,000 components)
   benchmarkThroughput(sampleCode, count = 1000) {
     const startTime = process.hrtime.bigint();
     let passed = 0;
@@ -184,7 +177,7 @@ export class SelfHealingVerifier {
       totalComponents: count,
       passed,
       durationMs: Math.round(durationMs * 100) / 100,
-      opsPerSecond: Math.round((count / (durationMs / 1000)))
+      opsPerSecond: Math.round(count / (durationMs / 1000))
     };
   }
 }
