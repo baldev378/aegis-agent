@@ -167,7 +167,11 @@ export class SelfHealingVerifier {
 
     for (let i = 0; i < count; i++) {
       const res = this.verifyComponent(sampleCode, `Component_${i}.tsx`);
-      if (res.isValid) passed++;
+      if (res.isValid) {
+        passed++;
+      } else if (i === 0) {
+        console.error('[Benchmark Validation Issue on Run 0]:', res.error);
+      }
     }
 
     const endTime = process.hrtime.bigint();
@@ -177,7 +181,7 @@ export class SelfHealingVerifier {
       totalComponents: count,
       passed,
       durationMs: Math.round(durationMs * 100) / 100,
-      opsPerSecond: Math.round(count / (durationMs / 1000))
+      opsPerSecond: Math.round(count / (durationMs / 1000 || 1))
     };
   }
 }
