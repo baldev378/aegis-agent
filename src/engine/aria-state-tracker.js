@@ -30,6 +30,7 @@ export async function injectAriaMutationObserver(page) {
 }
 
 export const trackAriaMutations = injectAriaMutationObserver;
+export const initAriaStateTracker = injectAriaMutationObserver;
 
 export async function inspectAriaLiveRegions(page) {
   return page.evaluate(() => {
@@ -43,5 +44,18 @@ export async function inspectAriaLiveRegions(page) {
   });
 }
 
-export const auditAriaControls = inspectAriaLiveRegions;
 export const trackAriaLiveRegions = inspectAriaLiveRegions;
+
+export async function auditAriaControls(page) {
+  return page.evaluate(() => {
+    const controllers = Array.from(document.querySelectorAll('[aria-controls]'));
+    const broken = [];
+    for (const el of controllers) {
+      const targetId = el.getAttribute('aria-controls');
+      if (!document.getElementById(targetId)) {
+        broken.push({ id: el.id, targetId });
+      }
+    }
+    return { brokenControls: broken, total: controllers.length };
+  });
+}
