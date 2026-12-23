@@ -59,3 +59,25 @@ export async function auditAriaControls(page) {
     return { brokenControls: broken, total: controllers.length };
   });
 }
+
+export class AriaStateTracker {
+  constructor(page) {
+    this.page = page;
+  }
+
+  async start() {
+    return injectAriaMutationObserver(this.page);
+  }
+
+  async getMutations() {
+    return this.page.evaluate(() => window.__aegisAriaMutations || []);
+  }
+
+  async inspectLiveRegions() {
+    return inspectAriaLiveRegions(this.page);
+  }
+
+  async auditControls() {
+    return auditAriaControls(this.page);
+  }
+}
