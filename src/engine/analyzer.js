@@ -27,12 +27,12 @@ export function calculateAPCA(txtRgb, bgRgb) {
     sapc = (Math.pow(clampYBg, 0.56) - Math.pow(clampYTxt, 0.57)) * 1.14;
     return (sapc - 0.027) * 100;
   } else {
-    sapc = (Math.pow(clampYBg, 0.65) - Math.pow(clampYTxt, 0.62)) * 1.14;
-    return (sapc + 0.027) * 100;
+    sapc = (Math.pow(clampYTxt, 0.62) - Math.pow(clampYBg, 0.65)) * 1.14;
+    return (sapc - 0.027) * 100;
   }
 }
 
-export function detectSpatialTouchCollisions(elements) {
+export function analyzeSpatialCollisions(elements, threshold = 24) {
   const violations = [];
   for (let i = 0; i < elements.length; i++) {
     for (let j = i + 1; j < elements.length; j++) {
@@ -46,8 +46,10 @@ export function detectSpatialTouchCollisions(elements) {
 
       const dist = Math.sqrt(Math.pow(ax - bx, 2) + Math.pow(ay - by, 2));
 
-      if (dist < 24) {
+      if (dist < threshold) {
         violations.push({
+          a: a.id,
+          b: b.id,
           el1: a.id,
           el2: b.id,
           distance: dist,
@@ -59,9 +61,9 @@ export function detectSpatialTouchCollisions(elements) {
   return violations;
 }
 
-export const analyzeSpatialCollisions = detectSpatialTouchCollisions;
+export const detectSpatialTouchCollisions = analyzeSpatialCollisions;
 
-export function calculateKendallsTau(domOrder, visualOrder) {
+export function calculateKendallTau(domOrder, visualOrder) {
   const n = domOrder.length;
   if (n <= 1) return 1.0;
 
@@ -85,8 +87,8 @@ export function calculateKendallsTau(domOrder, visualOrder) {
   return (concordant - discordant) / denominator;
 }
 
-export const calculateKendallTau = calculateKendallsTau;
-export const calculateKendallsTauReadingOrder = calculateKendallsTau;
+export const calculateKendallsTau = calculateKendallTau;
+export const calculateKendallsTauReadingOrder = calculateKendallTau;
 
 export async function runAxeAudit(page) {
   const results = await new AxeBuilder({ page })
