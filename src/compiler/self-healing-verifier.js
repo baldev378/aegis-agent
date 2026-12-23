@@ -40,6 +40,7 @@ export class TransactionJournal {
     if (!snapshot) {
       throw new Error(`ROLLBACK_FAILED: No pre-remediation snapshot found for ${filePath}`);
     }
+    // Write original snapshot back to disk for atomic recovery
     try {
       fs.writeFileSync(filePath, snapshot.content, 'utf-8');
     } catch {
