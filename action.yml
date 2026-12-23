@@ -1,0 +1,51 @@
+name: 'AEGIS Autonomous A11y Remediation Engine'
+description: 'Enterprise autonomous accessibility neural compiler that parses React/TSX and opens remediation Pull Requests.'
+author: 'AEGIS Systems'
+
+inputs:
+  target_url:
+    description: 'Target live staging/production URL to audit'
+    required: false
+    default: ''
+  src_dir:
+    description: 'Source code directory to scan and transpile'
+    required: false
+    default: './src'
+  github_token:
+    description: 'GitHub Token for opening automated Pull Requests'
+    required: true
+  fail_on_critical:
+    description: 'Whether to fail the CI/CD pipeline if critical violations are found'
+    required: false
+    default: 'false'
+
+outputs:
+  pr_url:
+    description: 'URL of the generated remediation Pull Request'
+  violations_count:
+    description: 'Total number of accessibility violations detected'
+  remediated_count:
+    description: 'Total number of source files automatically remediated'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: 20
+
+    - name: Install AEGIS Engine Dependencies
+      shell: bash
+      run: |
+        npm install
+        npx playwright install chromium --with-deps
+
+    - name: Run AEGIS Autonomous Pipeline
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github_token }}
+        INPUT_TARGET_URL: ${{ inputs.target_url }}
+        INPUT_SRC_DIR: ${{ inputs.src_dir }}
+        INPUT_FAIL_ON_CRITICAL: ${{ inputs.fail_on_critical }}
+      run: node bin/cli.js
