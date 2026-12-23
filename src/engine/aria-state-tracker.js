@@ -30,7 +30,6 @@ export async function injectAriaMutationObserver(page) {
 }
 
 export const trackAriaMutations = injectAriaMutationObserver;
-export const initAriaStateTracker = injectAriaMutationObserver;
 
 export async function inspectAriaLiveRegions(page) {
   return page.evaluate(() => {
