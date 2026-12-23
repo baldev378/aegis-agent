@@ -1,14 +1,15 @@
-name: Aegis Autonomous A11y Agent
+name: AEGIS Autonomous Accessibility CI/CD
 
 on:
   push:
     branches: [ main ]
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
-    inputs:
-      target_url:
-        description: 'Target Website URL to Audit'
-        required: true
-        default: 'https://percivalclo.com'
+
+permissions:
+  contents: write
+  pull-requests: write
 
 jobs:
   audit-and-remediate:
@@ -27,19 +28,79 @@ jobs:
         run: npm install
 
       - name: Install Playwright Chromium Browser
-        run: npx playwright install chromium --with-deps
+        run: npx playwright install --with-deps chromium
 
-      - name: Run Integrity & File Linkage Tests
-        run: npm test
+      - name: Comprehensive Multi-Suite Error Diagnostic
+        run: |
+          node -e "
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { spawnSync } from 'node:child_process';
+
+          const testDir = 'test';
+          const files = fs.readdirSync(testDir).filter(f => f.endsWith('.test.js')).sort();
+
+          console.log('===============================================================');
+          console.log('🔍 AEGIS REPOSITORY ERROR DIAGNOSTIC: EVALUATING ALL SUITES');
+          console.log('===============================================================\n');
+
+          let failedSuites = 0;
+          let passedSuites = 0;
+          const summaryRows = [];
+          const errorDetails = [];
+
+          for (const file of files) {
+            const filePath = path.join(testDir, file);
+            const res = spawnSync('node', ['--test', filePath], { encoding: 'utf-8' });
+
+            if (res.status === 0) {
+              passedSuites++;
+              summaryRows.push('| \`' + file + '\` | ✅ PASS | Clean execution |');
+              console.log('✅ PASS: ' + file);
+            } else {
+              failedSuites++;
+              const combined = (res.stdout || '') + '\n' + (res.stderr || '');
+
+              const keyError = combined.split('\n')
+                .find(l => l.includes('Error:') || l.includes('SyntaxError') || l.includes('ReferenceError') || l.includes('AssertionError'))
+                || 'Test assertions failed';
+
+              summaryRows.push('| \`' + file + '\` | ❌ FAIL | \`' + keyError.trim().slice(0, 80) + '\` |');
+              errorDetails.push('### ❌ Failed Suite: ' + file + '\n\`\`\`text\n' + combined.trim() + '\n\`\`\`\n');
+              console.log('❌ FAIL: ' + file + ' -> ' + keyError.trim());
+            }
+          }
+
+          let markdown = '## 🔍 AEGIS Complete Repository Diagnostic Report\n\n';
+          markdown += '| Test Suite File | Status | Core Issue Detected |\n| :--- | :--- | :--- |\n';
+          markdown += summaryRows.join('\n') + '\n\n';
+
+          if (errorDetails.length > 0) {
+            markdown += '## 📋 All Error Stack Traces (Fix List)\n\n' + errorDetails.join('\n');
+          } else {
+            markdown += '### 🎉 All test suites passed cleanly with 0 errors!\n';
+          }
+
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown, 'utf-8');
+          }
+
+          console.log('\n===============================================================');
+          console.log('DIAGNOSTIC SUMMARY: ' + passedSuites + ' Passed, ' + failedSuites + ' Failed');
+          console.log('===============================================================\n');
+
+          if (failedSuites > 0) process.exit(1);
+          "
 
       - name: Execute Aegis Deep-Tech Agent
-        run: node bin/agent.js ${{ github.event.inputs.target_url || 'https://percivalclo.com' }}
+        run: node bin/agent.js
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
 
       - name: Upload Remediation Artifacts
         uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: aegis-remediation-patch
-          path: |
-            PR_DESCRIPTION.md
-            REMEDIATION.patch
-            RemediatedComponent.tsx
+          path: artifacts/
