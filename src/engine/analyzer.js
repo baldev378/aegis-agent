@@ -5,11 +5,6 @@
 
 import { AxeBuilder } from '@axe-core/playwright';
 
-/**
- * Converts sRGB channel (0-255) to linear luminance.
- * @param {number} val
- * @returns {number}
- */
 function sRGBtoY(rgb) {
   const [r, g, b] = rgb.map(c => {
     const s = c / 255;
@@ -18,17 +13,10 @@ function sRGBtoY(rgb) {
   return 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
 }
 
-/**
- * W3C APCA 3.0 Photopic Ocular Contrast (Lc) calculation.
- * @param {[number, number, number]} txtRgb - Text [r, g, b]
- * @param {[number, number, number]} bgRgb - Background [r, g, b]
- * @returns {number} Lc lightness contrast (-108 to +106)
- */
 export function calculateAPCA(txtRgb, bgRgb) {
   const yTxt = sRGBtoY(txtRgb);
   const yBg = sRGBtoY(bgRgb);
 
-  // Soft clamp black threshold
   const clampYTxt = yTxt > 0.022 ? yTxt : yTxt + Math.pow(0.022 - yTxt, 1.414);
   const clampYBg = yBg > 0.022 ? yBg : yBg + Math.pow(0.022 - yBg, 1.414);
 
@@ -36,21 +24,16 @@ export function calculateAPCA(txtRgb, bgRgb) {
 
   let sapc = 0;
   if (clampYBg > clampYTxt) {
-    // Dark text on light background (positive contrast)
+    // Dark text on light background
     sapc = (Math.pow(clampYBg, 0.56) - Math.pow(clampYTxt, 0.57)) * 1.14;
     return (sapc - 0.027) * 100;
   } else {
-    // Light text on dark background (negative / inverted contrast)
-    sapc = (Math.pow(clampYBg, 0.65) - Math.pow(clampYTxt, 0.62)) * 1.14;
-    return (sapc + 0.027) * 100;
+    // Light text on dark background
+    sapc = (Math.pow(clampYTxt, 0.62) - Math.pow(clampYBg, 0.65)) * 1.14;
+    return (sapc - 0.027) * 100;
   }
 }
 
-/**
- * 2D Euclidean Spatial Collision Matrix (<24px, WCAG 2.5.8 Target Size).
- * @param {Array<{ id: string, x: number, y: number, width: number, height: number }>} elements
- * @returns {Array<{ el1: string, el2: string, distance: number, collision: boolean }>}
- */
 export function detectSpatialTouchCollisions(elements) {
   const violations = [];
 
@@ -59,7 +42,6 @@ export function detectSpatialTouchCollisions(elements) {
       const a = elements[i];
       const b = elements[j];
 
-      // Centers
       const ax = a.x + a.width / 2;
       const ay = a.y + a.height / 2;
       const bx = b.x + b.width / 2;
@@ -67,7 +49,6 @@ export function detectSpatialTouchCollisions(elements) {
 
       const dist = Math.sqrt(Math.pow(ax - bx, 2) + Math.pow(ay - by, 2));
 
-      // Minimum target distance threshold (24px)
       if (dist < 24) {
         violations.push({
           el1: a.id,
@@ -82,12 +63,6 @@ export function detectSpatialTouchCollisions(elements) {
   return violations;
 }
 
-/**
- * Kendall's Tau (τ) Reading-Order Rank Correlation.
- * @param {number[]} domOrder
- * @param {number[]} visualOrder
- * @returns {number} tau rank correlation between -1.0 and 1.0
- */
 export function calculateKendallsTau(domOrder, visualOrder) {
   const n = domOrder.length;
   if (n <= 1) return 1.0;
@@ -112,13 +87,6 @@ export function calculateKendallsTau(domOrder, visualOrder) {
   return (concordant - discordant) / denominator;
 }
 
-export const calculateKendallsTauReadingOrder = calculateKendallsTau;
-export const calculateKendallTau = calculateKendallsTau;
-
-/**
- * Runs Axe-Core compliance audit on Playwright page.
- * @param {import('playwright').Page} page
- */
 export async function runAxeAudit(page) {
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
