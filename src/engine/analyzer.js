@@ -1,76 +1,128 @@
 /**
- * W3C APCA 3.0 (Advanced Perceptual Contrast Algorithm)
- * Conforms strictly to W3C SAPC-7 / APCA-W3 Math Specification
+ * AEGIS Autonomous Accessibility Neural Compiler
+ * Module: Core Mathematical Analyzer & Axe-Core Bridge
  */
-export function calculateAPCA(txt, bg) {
-  const sRGBtoY = (rgb) => {
-    const [r, g, b] = rgb.map((v) => Math.pow(v / 255.0, 2.4));
-    return 0.2126729 * r + 0.7151522 * g + 0.072175 * b;
-  };
 
-  const yTxt = sRGBtoY(txt);
-  const yBg = sRGBtoY(bg);
+import { AxeBuilder } from '@axe-core/playwright';
 
-  const blkThrs = 0.022;
-  const blkClmp = 1.414;
-
-  const yTxtClamped = yTxt > blkThrs ? yTxt : yTxt + Math.pow(blkThrs - yTxt, blkClmp);
-  const yBgClamped = yBg > blkThrs ? yBg : yBg + Math.pow(blkThrs - yBg, blkClmp);
-
-  let Lc = 0;
-  if (yBgClamped > yTxtClamped) {
-    // Dark text on Light background: Returns negative Lc
-    Lc = (Math.pow(yBgClamped, 0.56) - Math.pow(yTxtClamped, 0.62)) * 1.14;
-    Lc = (Lc - 0.027) * 100 * -1;
-  } else {
-    // Light text on Dark background: Returns positive Lc
-    Lc = (Math.pow(yTxtClamped, 0.55) - Math.pow(yBgClamped, 0.65)) * 1.14;
-    Lc = (Lc - 0.027) * 100;
-  }
-
-  return Math.round(Lc * 10) / 10;
+/**
+ * Converts sRGB channel (0-255) to linear luminance.
+ * @param {number} val
+ * @returns {number}
+ */
+function sRGBtoY(rgb) {
+  const [r, g, b] = rgb.map(c => {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
 }
 
 /**
- * 2D Euclidean Distance Collision Matrix (WCAG 2.5.8)
+ * W3C APCA 3.0 Photopic Ocular Contrast (Lc) calculation.
+ * @param {[number, number, number]} txtRgb - Text [r, g, b]
+ * @param {[number, number, number]} bgRgb - Background [r, g, b]
+ * @returns {number} Lc lightness contrast (-108 to +106)
  */
-export function analyzeSpatialCollisions(elements) {
-  const collisions = [];
+export function calculateAPCA(txtRgb, bgRgb) {
+  const yTxt = sRGBtoY(txtRgb);
+  const yBg = sRGBtoY(bgRgb);
+
+  // Soft clamp black threshold
+  const clampYTxt = yTxt > 0.022 ? yTxt : yTxt + Math.pow(0.022 - yTxt, 1.414);
+  const clampYBg = yBg > 0.022 ? yBg : yBg + Math.pow(0.022 - yBg, 1.414);
+
+  if (Math.abs(clampYBg - clampYTxt) < 0.0005) return 0.0;
+
+  let sapc = 0;
+  if (clampYBg > clampYTxt) {
+    // Dark text on light background (positive contrast)
+    sapc = (Math.pow(clampYBg, 0.56) - Math.pow(clampYTxt, 0.57)) * 1.14;
+    return (sapc - 0.027) * 100;
+  } else {
+    // Light text on dark background (negative / inverted contrast)
+    sapc = (Math.pow(clampYBg, 0.65) - Math.pow(clampYTxt, 0.62)) * 1.14;
+    return (sapc + 0.027) * 100;
+  }
+}
+
+/**
+ * 2D Euclidean Spatial Collision Matrix (<24px, WCAG 2.5.8 Target Size).
+ * @param {Array<{ id: string, x: number, y: number, width: number, height: number }>} elements
+ * @returns {Array<{ el1: string, el2: string, distance: number, collision: boolean }>}
+ */
+export function detectSpatialTouchCollisions(elements) {
+  const violations = [];
+
   for (let i = 0; i < elements.length; i++) {
     for (let j = i + 1; j < elements.length; j++) {
-      const elA = elements[i];
-      const elB = elements[j];
+      const a = elements[i];
+      const b = elements[j];
 
-      const cA = { x: elA.rect.x + elA.rect.width / 2, y: elA.rect.y + elA.rect.height / 2 };
-      const cB = { x: elB.rect.x + elB.rect.width / 2, y: elB.rect.y + elB.rect.height / 2 };
+      // Centers
+      const ax = a.x + a.width / 2;
+      const ay = a.y + a.height / 2;
+      const bx = b.x + b.width / 2;
+      const by = b.y + b.height / 2;
 
-      const distance = Math.hypot(cA.x - cB.x, cA.y - cB.y);
-      if (distance < 24) {
-        collisions.push({ elA: elA.id, elB: elB.id, distance: Math.round(distance * 10) / 10 });
+      const dist = Math.sqrt(Math.pow(ax - bx, 2) + Math.pow(ay - by, 2));
+
+      // Minimum target distance threshold (24px)
+      if (dist < 24) {
+        violations.push({
+          el1: a.id,
+          el2: b.id,
+          distance: dist,
+          collision: true,
+        });
       }
     }
   }
-  return collisions;
+
+  return violations;
 }
 
 /**
- * Kendall's Tau (τ) Rank Correlation for Reading Order (WCAG 2.4.3)
+ * Kendall's Tau (τ) Reading-Order Rank Correlation.
+ * @param {number[]} domOrder
+ * @param {number[]} visualOrder
+ * @returns {number} tau rank correlation between -1.0 and 1.0
  */
-export function calculateKendallTau(arrA, arrB) {
-  if (arrA.length < 2 || arrB.length < 2 || arrA.length !== arrB.length) return 1.0;
+export function calculateKendallsTau(domOrder, visualOrder) {
+  const n = domOrder.length;
+  if (n <= 1) return 1.0;
+
   let concordant = 0;
   let discordant = 0;
-  const n = arrA.length;
 
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
-      const aDiff = arrA.indexOf(arrA[i]) - arrA.indexOf(arrA[j]);
-      const bDiff = arrB.indexOf(arrA[i]) - arrB.indexOf(arrA[j]);
-      if (aDiff * bDiff > 0) concordant++;
-      else if (aDiff * bDiff < 0) discordant++;
+      const domDiff = domOrder[i] - domOrder[j];
+      const visualDiff = visualOrder[i] - visualOrder[j];
+
+      if (domDiff * visualDiff > 0) {
+        concordant++;
+      } else if (domDiff * visualDiff < 0) {
+        discordant++;
+      }
     }
   }
 
-  const totalPairs = (n * (n - 1)) / 2;
-  return totalPairs === 0 ? 1.0 : Math.round(((concordant - discordant) / totalPairs) * 100) / 100;
+  const denominator = (n * (n - 1)) / 2;
+  return (concordant - discordant) / denominator;
+}
+
+export const calculateKendallsTauReadingOrder = calculateKendallsTau;
+export const calculateKendallTau = calculateKendallsTau;
+
+/**
+ * Runs Axe-Core compliance audit on Playwright page.
+ * @param {import('playwright').Page} page
+ */
+export async function runAxeAudit(page) {
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+
+  return results;
 }
