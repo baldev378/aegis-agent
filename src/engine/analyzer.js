@@ -24,11 +24,9 @@ export function calculateAPCA(txtRgb, bgRgb) {
 
   let sapc = 0;
   if (clampYBg > clampYTxt) {
-    // Dark text on light background
     sapc = (Math.pow(clampYBg, 0.56) - Math.pow(clampYTxt, 0.57)) * 1.14;
     return (sapc - 0.027) * 100;
   } else {
-    // Light text on dark background
     sapc = (Math.pow(clampYTxt, 0.62) - Math.pow(clampYBg, 0.65)) * 1.14;
     return (sapc - 0.027) * 100;
   }
@@ -36,7 +34,6 @@ export function calculateAPCA(txtRgb, bgRgb) {
 
 export function detectSpatialTouchCollisions(elements) {
   const violations = [];
-
   for (let i = 0; i < elements.length; i++) {
     for (let j = i + 1; j < elements.length; j++) {
       const a = elements[i];
@@ -59,9 +56,10 @@ export function detectSpatialTouchCollisions(elements) {
       }
     }
   }
-
   return violations;
 }
+
+export const analyzeSpatialCollisions = detectSpatialTouchCollisions;
 
 export function calculateKendallsTau(domOrder, visualOrder) {
   const n = domOrder.length;
@@ -86,6 +84,9 @@ export function calculateKendallsTau(domOrder, visualOrder) {
   const denominator = (n * (n - 1)) / 2;
   return (concordant - discordant) / denominator;
 }
+
+export const calculateKendallTau = calculateKendallsTau;
+export const calculateKendallsTauReadingOrder = calculateKendallsTau;
 
 export async function runAxeAudit(page) {
   const results = await new AxeBuilder({ page })
