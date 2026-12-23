@@ -1,242 +1,187 @@
-import fs from 'fs';
-import path from 'path';
-import { parse } from '@babel/parser';
-import traverseModule from '@babel/traverse';
-import generateModule from '@babel/generator';
+/**
+ * AEGIS Autonomous Accessibility Neural Compiler
+ * Module: Enterprise AST Transpiler (Babel AST Transpilation Engine)
+ */
+
+import parser from '@babel/parser';
+import traversePkg from '@babel/traverse';
+import generatorPkg from '@babel/generator';
 import * as t from '@babel/types';
 
-const traverse = traverseModule.default || traverseModule;
-const generate = generateModule.default || generateModule;
+const traverse = traversePkg.default || traversePkg;
+const generate = generatorPkg.default || generatorPkg;
 
 /**
- * AEGIS Enterprise AST Transpiler (Week 4: Days 22–28)
- * Programmatically transforms React JSX/TSX source code to satisfy
- * WCAG 2.2 AA, IS 5568, and European Accessibility Act (EAA 2025).
+ * Parses React JSX/TSX source into Babel AST.
+ * @param {string} code
+ * @returns {import('@babel/types').File}
  */
-export class EnterpriseTranspiler {
-  constructor(options = {}) {
-    this.options = {
-      standard: options.standard || 'IS_5568_EAA_2025',
-      autoAriaLabel: true,
-      fixHeadings: true,
-      normalizeContrast: true,
-      ...options
+export function generateASTFromSource(code) {
+  return parser.parse(code, {
+    sourceType: 'module',
+    plugins: ['jsx', 'typescript'],
+  });
+}
+
+export function parseSourceToAST(code) {
+  return generateASTFromSource(code);
+}
+
+/**
+ * Generates formatted React JSX/TSX source from Babel AST.
+ * @param {import('@babel/types').File} ast
+ * @returns {string}
+ */
+export function generateSourceFromAST(ast) {
+  return generate(ast, { retainLines: false, compact: false }).code;
+}
+
+export function generateCodeFromAST(ast) {
+  return generateSourceFromAST(ast);
+}
+
+export class EnterpriseASTTranspiler {
+  constructor() {
+    this.lowContrastTailwindMap = {
+      'text-gray-300': 'text-gray-700',
+      'text-gray-400': 'text-gray-800',
+      'text-slate-300': 'text-slate-700',
+      'text-slate-400': 'text-slate-800',
+      'text-zinc-300': 'text-zinc-700',
+      'text-zinc-400': 'text-zinc-800',
+      'text-neutral-300': 'text-neutral-700',
+      'text-neutral-400': 'text-neutral-800',
     };
-    this.stats = { filesScanned: 0, filesModified: 0, mutationsApplied: 0 };
   }
 
-  scanAndRemediateDirectory(directoryPath) {
-    if (!fs.existsSync(directoryPath)) return [];
-
-    const files = this.getComponentFiles(directoryPath);
-    const remediatedFiles = [];
-
-    for (const filePath of files) {
-      this.stats.filesScanned++;
-      const originalCode = fs.readFileSync(filePath, 'utf-8');
-      const result = this.transpileComponent(originalCode, filePath);
-
-      if (result.hasChanges) {
-        fs.writeFileSync(filePath, result.code, 'utf-8');
-        this.stats.filesModified++;
-        this.stats.mutationsApplied += result.mutations.length;
-        remediatedFiles.push({
-          filePath,
-          mutations: result.mutations,
-          originalCode,
-          remediatedCode: result.code
-        });
-      }
-    }
-
-    return remediatedFiles;
-  }
-
-  getComponentFiles(dir) {
-    let results = [];
-    if (!fs.existsSync(dir)) return results;
-    const list = fs.readdirSync(dir);
-    for (const file of list) {
-      const fullPath = path.join(dir, file);
-      const stat = fs.statSync(fullPath);
-      if (stat && stat.isDirectory()) {
-        if (!['node_modules', '.git', 'dist', 'build', '.next'].includes(file)) {
-          results = results.concat(this.getComponentFiles(fullPath));
-        }
-      } else if (/\.(jsx|tsx|js|ts)$/.test(file) && !/\.(test|spec)\./.test(file)) {
-        results.push(fullPath);
-      }
-    }
-    return results;
-  }
-
-  transpileComponent(sourceCode, fileName = 'Component.tsx') {
-    const isTS = fileName.endsWith('.tsx') || fileName.endsWith('.ts');
-    let ast;
-
-    try {
-      ast = parse(sourceCode, {
-        sourceType: 'module',
-        plugins: ['jsx', isTS ? 'typescript' : 'flow', 'classProperties', 'decorators-legacy']
-      });
-    } catch {
-      return { code: sourceCode, hasChanges: false, mutations: [] };
-    }
-
-    const mutations = [];
-    let lastHeadingLevel = 1;
+  transpileFile(sourceCode, filePath = 'Component.tsx') {
+    const ast = generateASTFromSource(sourceCode);
+    const appliedFixes = [];
 
     traverse(ast, {
-      JSXElement: (nodePath) => {
-        const opening = nodePath.node.openingElement;
-        const tagName = opening.name.name;
+      JSXOpeningElement: (path) => {
+        const elementName = path.node.name.name;
 
-        // 1. Days 22–25: Interactive DIV/SPAN -> Accessible Button Semantics & Keyboard Handler
-        if (['div', 'span', 'a'].includes(tagName)) {
-          const hasOnClick = opening.attributes.some(a => t.isJSXAttribute(a) && a.name.name === 'onClick');
-          const hasRole = opening.attributes.some(a => t.isJSXAttribute(a) && a.name.name === 'role');
-          const hasTabIndex = opening.attributes.some(a => t.isJSXAttribute(a) && a.name.name === 'tabIndex');
+        // Rule 1: Convert clickable non-semantic div/span to <button>
+        if (elementName === 'div' || elementName === 'span') {
+          const hasClick = path.node.attributes.some(
+            attr => t.isJSXAttribute(attr) && attr.name.name === 'onClick'
+          );
+          const hasRole = path.node.attributes.some(
+            attr => t.isJSXAttribute(attr) && attr.name.name === 'role'
+          );
 
-          if (hasOnClick && (!hasRole || !hasTabIndex)) {
-            if (!hasRole) {
-              opening.attributes.push(t.jsxAttribute(t.jsxIdentifier('role'), t.stringLiteral('button')));
+          if (hasClick && !hasRole) {
+            path.node.name.name = 'button';
+            if (path.parent.closingElement) {
+              path.parent.closingElement.name.name = 'button';
             }
-            if (!hasTabIndex) {
-              opening.attributes.push(t.jsxAttribute(t.jsxIdentifier('tabIndex'), t.jsxExpressionContainer(t.numericLiteral(0))));
-            }
-
-            const hasKeyDown = opening.attributes.some(a => t.isJSXAttribute(a) && ['onKeyDown', 'onKeyPress'].includes(a.name.name));
-            if (!hasKeyDown) {
-              const clickAttr = opening.attributes.find(a => t.isJSXAttribute(a) && a.name.name === 'onClick');
-              if (clickAttr && clickAttr.value && t.isJSXExpressionContainer(clickAttr.value)) {
-                const clickExpr = clickAttr.value.expression;
-
-                // Synthesize accessible onKeyDown listener
-                opening.attributes.push(
-                  t.jsxAttribute(
-                    t.jsxIdentifier('onKeyDown'),
-                    t.jsxExpressionContainer(
-                      t.arrowFunctionExpression(
-                        [t.identifier('e')],
-                        t.blockStatement([
-                          t.ifStatement(
-                            t.logicalExpression(
-                              '||',
-                              t.binaryExpression('===', t.memberExpression(t.identifier('e'), t.identifier('key')), t.stringLiteral('Enter')),
-                              t.binaryExpression('===', t.memberExpression(t.identifier('e'), t.identifier('key')), t.stringLiteral(' '))
-                            ),
-                            t.blockStatement([
-                              t.expressionStatement(t.callExpression(t.memberExpression(t.identifier('e'), t.identifier('preventDefault')), [])),
-                              t.expressionStatement(t.callExpression(clickExpr, [t.identifier('e')]))
-                            ])
-                          )
-                        ])
-                      )
-                    )
-                  )
-                );
-              }
-            }
-
-            mutations.push({
-              type: 'KEYBOARD_ACCESSIBILITY',
-              tag: tagName,
-              detail: 'Injected role="button", tabIndex={0}, and Enter/Space onKeyDown handler'
+            path.node.attributes.push(
+              t.jsxAttribute(t.jsxIdentifier('type'), t.stringLiteral('button'))
+            );
+            appliedFixes.push({
+              rule: 'WCAG_2_1_1_KEYBOARD',
+              element: elementName,
+              description: `Converted non-semantic <${elementName}> with onClick to semantic <button type="button">`,
             });
           }
         }
 
-        // 2. Days 26–27: Heading Hierarchy Normalization (h1 -> h4 fixed to h1 -> h2)
-        if (/^h[1-6]$/.test(tagName) && this.options.fixHeadings) {
-          const currentLevel = parseInt(tagName.charAt(1), 10);
-          if (currentLevel > lastHeadingLevel + 1) {
-            const normalizedLevel = lastHeadingLevel + 1;
-            const newTagName = `h${normalizedLevel}`;
+        // Rule 2: Ensure role="button" elements have onKeyDown handler
+        if (elementName === 'div' || elementName === 'span') {
+          const roleAttr = path.node.attributes.find(
+            attr => t.isJSXAttribute(attr) && attr.name.name === 'role' && attr.value?.value === 'button'
+          );
+          const hasKeyDown = path.node.attributes.some(
+            attr => t.isJSXAttribute(attr) && (attr.name.name === 'onKeyDown' || attr.name.name === 'onKeyUp')
+          );
 
-            opening.name.name = newTagName;
-            if (nodePath.node.closingElement) {
-              nodePath.node.closingElement.name.name = newTagName;
-            }
-
-            mutations.push({
-              type: 'HEADING_HIERARCHY_NORMALIZED',
-              tag: tagName,
-              detail: `Normalized skipped heading <${tagName}> to sequential <${newTagName}>`
+          if (roleAttr && !hasKeyDown) {
+            const keyHandlerAST = t.jsxAttribute(
+              t.jsxIdentifier('onKeyDown'),
+              t.jsxExpressionContainer(
+                t.arrowFunctionExpression(
+                  [t.identifier('e')],
+                  t.blockStatement([
+                    t.ifStatement(
+                      t.logicalExpression(
+                        '||',
+                        t.binaryExpression('===', t.memberExpression(t.identifier('e'), t.identifier('key')), t.stringLiteral('Enter')),
+                        t.binaryExpression('===', t.memberExpression(t.identifier('e'), t.identifier('key')), t.stringLiteral(' '))
+                      ),
+                      t.blockStatement([
+                        t.expressionStatement(t.callExpression(t.memberExpression(t.identifier('e'), t.identifier('preventDefault')), [])),
+                        t.expressionStatement(t.callExpression(t.memberExpression(t.memberExpression(t.identifier('e'), t.identifier('currentTarget')), t.identifier('click')), [])),
+                      ])
+                    ),
+                  ])
+                )
+              )
+            );
+            path.node.attributes.push(keyHandlerAST);
+            appliedFixes.push({
+              rule: 'WCAG_2_1_1_KEYBOARD_LISTENER',
+              element: elementName,
+              description: 'Synthesized onKeyDown keyboard handler for role="button"',
             });
-
-            lastHeadingLevel = normalizedLevel;
-          } else {
-            lastHeadingLevel = currentLevel;
           }
         }
 
-        // 3. Low-Contrast Tailwind Class Replacement
-        if (this.options.normalizeContrast) {
-          const classAttr = opening.attributes.find(a => t.isJSXAttribute(a) && ['className', 'class'].includes(a.name.name));
-          if (classAttr && classAttr.value && t.isStringLiteral(classAttr.value)) {
-            let classVal = classAttr.value.value;
-            // Catch notoriously failing Tailwind contrast tokens
-            if (classVal.includes('text-gray-300') || classVal.includes('text-gray-400')) {
-              classAttr.value.value = classVal.replace(/text-gray-(300|400)/g, 'text-gray-700');
-              mutations.push({
-                type: 'CONTRAST_TOKEN_REMEDIATED',
-                tag: tagName,
-                detail: 'Upgraded low APCA contrast Tailwind class to text-gray-700'
-              });
-            }
-          }
-        }
+        // Rule 3: Isolate decorative SVGs with aria-hidden="true"
+        if (elementName === 'svg') {
+          const hasAriaHidden = path.node.attributes.some(
+            attr => t.isJSXAttribute(attr) && attr.name.name === 'aria-hidden'
+          );
+          const hasAriaLabel = path.node.attributes.some(
+            attr => t.isJSXAttribute(attr) && (attr.name.name === 'aria-label' || attr.name.name === 'aria-labelledby')
+          );
 
-        // 4. Day 28: SVGs Missing aria-hidden
-        if (tagName === 'svg') {
-          const hasAriaHidden = opening.attributes.some(a => t.isJSXAttribute(a) && a.name.name === 'aria-hidden');
-          const hasAriaLabel = opening.attributes.some(a => t.isJSXAttribute(a) && ['aria-label', 'aria-labelledby'].includes(a.name.name));
           if (!hasAriaHidden && !hasAriaLabel) {
-            opening.attributes.push(t.jsxAttribute(t.jsxIdentifier('aria-hidden'), t.stringLiteral('true')));
-            opening.attributes.push(t.jsxAttribute(t.jsxIdentifier('focusable'), t.stringLiteral('false')));
-            mutations.push({
-              type: 'SVG_ISOLATION',
-              tag: tagName,
-              detail: 'Injected aria-hidden="true" and focusable="false" for decorative icon'
+            path.node.attributes.push(
+              t.jsxAttribute(t.jsxIdentifier('aria-hidden'), t.stringLiteral('true'))
+            );
+            appliedFixes.push({
+              rule: 'WCAG_1_1_1_NON_TEXT',
+              element: 'svg',
+              description: 'Added aria-hidden="true" to unlabelled decorative SVG',
             });
           }
         }
 
-        // 5. Day 28: Form Inputs Missing Labels
-        if (['input', 'textarea', 'select'].includes(tagName)) {
-          const hasLabel = opening.attributes.some(a => t.isJSXAttribute(a) && ['aria-label', 'aria-labelledby', 'id'].includes(a.name.name));
-          if (!hasLabel) {
-            const placeholderAttr = opening.attributes.find(a => t.isJSXAttribute(a) && a.name.name === 'placeholder');
-            const fallbackLabel = placeholderAttr && t.isStringLiteral(placeholderAttr.value) ? placeholderAttr.value.value : `${tagName} field`;
-            opening.attributes.push(t.jsxAttribute(t.jsxIdentifier('aria-label'), t.stringLiteral(fallbackLabel)));
-            mutations.push({
-              type: 'FORM_ACCESSIBILITY',
-              tag: tagName,
-              detail: `Injected aria-label="${fallbackLabel}"`
-            });
-          }
-        }
+        // Rule 4: Fix low-contrast Tailwind tokens
+        const classAttr = path.node.attributes.find(
+          attr => t.isJSXAttribute(attr) && (attr.name.name === 'className' || attr.name.name === 'class')
+        );
+        if (classAttr && t.isStringLiteral(classAttr.value)) {
+          let classList = classAttr.value.value.split(/\s+/);
+          let modified = false;
+          classList = classList.map(cls => {
+            if (this.lowContrastTailwindMap[cls]) {
+              modified = true;
+              return this.lowContrastTailwindMap[cls];
+            }
+            return cls;
+          });
 
-        // 6. Day 28: Images Missing alt
-        if (['img', 'Image'].includes(tagName)) {
-          const hasAlt = opening.attributes.some(a => t.isJSXAttribute(a) && a.name.name === 'alt');
-          if (!hasAlt) {
-            opening.attributes.push(t.jsxAttribute(t.jsxIdentifier('alt'), t.stringLiteral('')));
-            mutations.push({
-              type: 'IMAGE_BASELINE_ALT',
-              tag: tagName,
-              detail: 'Injected decorative baseline alt=""'
+          if (modified) {
+            classAttr.value.value = classList.join(' ');
+            appliedFixes.push({
+              rule: 'WCAG_1_4_3_CONTRAST',
+              element: elementName,
+              description: 'Upgraded low-contrast Tailwind text utility classes to accessible equivalents',
             });
           }
         }
-      }
+      },
     });
 
-    if (mutations.length === 0) {
-      return { code: sourceCode, hasChanges: false, mutations: [] };
-    }
+    const remediatedCode = generateSourceFromAST(ast);
 
-    const output = generate(ast, { retainLines: false, compact: false }, sourceCode);
-    return { code: output.code, hasChanges: true, mutations };
+    return {
+      code: remediatedCode,
+      appliedFixes,
+      hasChanges: appliedFixes.length > 0,
+      filePath,
+    };
   }
 }
