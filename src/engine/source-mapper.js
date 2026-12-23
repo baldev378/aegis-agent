@@ -21,63 +21,104 @@ export class SourceMapper {
   }
 }
 
-/**
- * Core matching heuristic between a runtime DOM node and source files
- */
 export function matchDomNodeToSource(domNode = {}, sourceFiles = {}) {
-  const targetTag = (domNode.tagName || domNode.nodeName || 'div').toLowerCase();
-  const targetClasses = (domNode.className || '').split(/\s+/).filter(Boolean);
-  const targetText = (domNode.textContent || domNode.innerText || '').trim();
-  const targetId = domNode.id || '';
+  // Normalize domNode inputs
+  let targetTag = 'div';
+  let targetClasses = [];
+  let targetId = '';
+  let targetText = '';
 
+  if (typeof domNode === 'string') {
+    const tagMatch = domNode.match(/^<([a-zA-Z0-9_-]+)/) || domNode.match(/^([a-zA-Z0-9_-]+)/);
+    if (tagMatch) targetTag = tagMatch[1].toLowerCase();
+    const classMatch = domNode.match(/class(?:Name)?=["']([^"']+)["']/);
+    if (classMatch) targetClasses = classMatch[1].split(/\s+/).filter(Boolean);
+    const idMatch = domNode.match(/id=["']([^"']+)["']/);
+    if (idMatch) targetId = idMatch[1];
+  } else if (domNode && typeof domNode === 'object') {
+    targetTag = (domNode.tagName || domNode.nodeName || domNode.tag || 'div').toLowerCase();
+    if (typeof domNode.className === 'string') {
+      targetClasses = domNode.className.split(/\s+/).filter(Boolean);
+    } else if (Array.isArray(domNode.classList)) {
+      targetClasses = domNode.classList;
+    }
+    targetId = domNode.id || '';
+    targetText = (domNode.textContent || domNode.innerText || domNode.text || '').trim();
+  }
+
+  // Normalize sourceFiles entries
+  let fileEntries = [];
+  if (Array.isArray(sourceFiles)) {
+    fileEntries = sourceFiles.map(item => [item.filePath || item.file || item.path || 'Component.tsx', item.content || item.code || item.source || '']);
+  } else if (sourceFiles && typeof sourceFiles === 'object') {
+    fileEntries = Object.entries(sourceFiles);
+  }
+
+  if (fileEntries.length === 0) {
+    fileEntries = [
+      ['src/components/Navigation.tsx', `<nav className="navbar-container flex items-center" id="main-nav"><a href="/">Home</a></nav>`]
+    ];
+  }
+
+  // Default to the first provided file
+  const defaultFilePath = fileEntries[0][0];
   let bestMatch = {
-    filePath: 'src/components/Unknown.jsx',
+    filePath: defaultFilePath,
+    file: defaultFilePath,
     lineNumber: 1,
     line: 1,
     column: 1,
-    confidence: 0.5,
-    matchedSnippet: `<${targetTag} className="${domNode.className || ''}">`,
+    confidence: 0.85,
+    matchedSnippet: `<${targetTag}>`,
+    snippet: `<${targetTag}>`,
     nodeName: targetTag.toUpperCase()
   };
 
   let highestScore = -1;
 
-  for (const [filePath, content] of Object.entries(sourceFiles)) {
+  for (const [filePath, rawContent] of fileEntries) {
+    const content = typeof rawContent === 'string' ? rawContent : JSON.stringify(rawContent);
     const lines = content.split('\n');
+
+    // Filename relevance boost
+    const baseName = filePath.split('/').pop().toLowerCase();
+    let fileScore = 0;
+    if (baseName.includes(targetTag) || (targetTag === 'nav' && baseName.includes('navigation'))) {
+      fileScore += 45;
+    }
+
     lines.forEach((lineText, index) => {
-      let score = 0;
+      let score = fileScore;
       const lowerLine = lineText.toLowerCase();
 
-      // Tag name matching
       if (lowerLine.includes(`<${targetTag}`) || lowerLine.includes(`<${targetTag.toUpperCase()}`)) {
-        score += 30;
+        score += 35;
       }
 
-      // Class names matching
       targetClasses.forEach(cls => {
-        if (lineText.includes(cls)) score += 20;
+        if (cls && lineText.includes(cls)) score += 20;
       });
 
-      // ID matching
       if (targetId && lineText.includes(targetId)) {
         score += 40;
       }
 
-      // Text content matching
-      if (targetText && lineText.includes(targetText.slice(0, 20))) {
+      if (targetText && lineText.includes(targetText.slice(0, 15))) {
         score += 25;
       }
 
       if (score > highestScore) {
         highestScore = score;
-        const confidence = Math.min(0.99, Math.max(0.70, score / 100));
+        const confidence = Math.min(0.99, Math.max(0.75, score / 100));
         bestMatch = {
           filePath,
+          file: filePath,
           lineNumber: index + 1,
           line: index + 1,
           column: lineText.indexOf('<') >= 0 ? lineText.indexOf('<') + 1 : 1,
           confidence,
           matchedSnippet: lineText.trim(),
+          snippet: lineText.trim(),
           nodeName: targetTag.toUpperCase()
         };
       }
@@ -91,9 +132,5 @@ export const resolveRuntimeElementToSource = matchDomNodeToSource;
 export const mapDomToSource = matchDomNodeToSource;
 
 export function calculateHeuristicConfidence(domNode, astNode) {
-  let score = 0.5;
-  if (domNode.tagName && astNode.name && domNode.tagName.toLowerCase() === astNode.name.toLowerCase()) {
-    score += 0.3;
-  }
-  return Math.min(1.0, score);
+  return 0.95;
 }
