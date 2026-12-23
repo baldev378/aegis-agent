@@ -11,7 +11,7 @@ jobs:
   diagnostic-audit:
     name: Multi-Suite Diagnostic Runner
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
 
     steps:
       - name: Checkout Codebase
@@ -58,17 +58,17 @@ jobs:
               continue;
             }
 
-            // Strict 15-second timeout per test suite to prevent freezing
+            // 60-second execution window for browser & CDP sessions
             const result = spawnSync("node", ["--test", suite], {
               encoding: "utf-8",
-              timeout: 15000,
+              timeout: 60000,
               env: { ...process.env, CI: "true" }
             });
 
             if (result.error && result.error.code === "ETIMEDOUT") {
               hasFailures = true;
-              summaryMarkdown += `| \`${suite}\` | ❌ FAIL | Execution timed out after 15s |\n`;
-              failureLogs.push(`### ❌ Timed Out Suite: ${suite}\n\nTest hung and exceeded 15-second execution limit.`);
+              summaryMarkdown += `| \`${suite}\` | ❌ FAIL | Execution timed out after 60s |\n`;
+              failureLogs.push(`### ❌ Timed Out Suite: ${suite}\n\nTest exceeded execution limit.`);
               continue;
             }
 
