@@ -1,76 +1,73 @@
 /**
- * ============================================================================
- * AEGIS DEEP-TECH ENGINE // MODULE 1: OCULAR & SPATIAL MATHEMATICS
- * - W3C WCAG 3.0 APCA (Advanced Perceptual Contrast Algorithm) Photopic Math
- * - 2D Euclidean Distance Matrix & Sub-Pixel Target Size Collisions (WCAG 2.5.8)
- * - Kendall's Tau (τ) Rank Correlation for Focus Reading Order (WCAG 2.4.3)
- * ============================================================================
+ * W3C APCA 3.0 (Advanced Perceptual Contrast Algorithm)
  */
+export function calculateAPCA(txt, bg) {
+  const sRGBtoY = (rgb) => {
+    const [r, g, b] = rgb.map(v => Math.pow(v / 255.0, 2.4));
+    return 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
+  };
 
-function sRGBtoY(rgb) {
-    const sRGBcut = 0.04045;
-    const norm = rgb.map(val => Math.max(0, Math.min(255, val)) / 255);
-    const linear = norm.map(v => (v <= sRGBcut ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
-    return 0.2126729 * linear[0] + 0.7151522 * linear[1] + 0.0721750 * linear[2];
+  const yTxt = sRGBtoY(txt);
+  const yBg = sRGBtoY(bg);
+
+  const blkThrs = 0.022;
+  const blkClmp = 1.414;
+
+  const yTxtClamped = yTxt > blkThrs ? yTxt : yTxt + Math.pow(blkThrs - yTxt, blkClmp);
+  const yBgClamped = yBg > blkThrs ? yBg : yBg + Math.pow(blkThrs - yBg, blkClmp);
+
+  let Lc = 0;
+  if (yBgClamped > yTxtClamped) {
+    Lc = (Math.pow(yBgClamped, 0.56) - Math.pow(yTxtClamped, 0.62)) * 1.14;
+    Lc = (Lc - 0.027) * 100 * -1;
+  } else {
+    Lc = (Math.pow(yBgClamped, 0.65) - Math.pow(yTxtClamped, 0.55)) * 1.14;
+    Lc = (Lc - 0.027) * 100;
+  }
+
+  return Math.round(Lc * 10) / 10;
 }
 
-function calculateAPCA(textRGB, bgRGB) {
-    const yTxt = sRGBtoY(textRGB);
-    const yBg = sRGBtoY(bgRGB);
-    const normBG = 0.56, normTXT = 0.57, revTXT = 0.62, revBG = 0.65;
-    const blkThrs = 0.022, blkClmp = 1.414;
+/**
+ * 2D Euclidean Distance Collision Matrix (WCAG 2.5.8)
+ */
+export function analyzeSpatialCollisions(elements) {
+  const collisions = [];
+  for (let i = 0; i < elements.length; i++) {
+    for (let j = i + 1; j < elements.length; j++) {
+      const elA = elements[i];
+      const elB = elements[j];
 
-    let txtY = yTxt > blkThrs ? yTxt : yTxt + Math.pow(blkThrs - yTxt, blkClmp);
-    let bgY = yBg > blkThrs ? yBg : yBg + Math.pow(blkThrs - yBg, blkClmp);
+      const cA = { x: elA.rect.x + elA.rect.width / 2, y: elA.rect.y + elA.rect.height / 2 };
+      const cB = { x: elB.rect.x + elB.rect.width / 2, y: elB.rect.y + elB.rect.height / 2 };
 
-    if (Math.abs(bgY - txtY) < 0.0005) return 0.0;
-    if (bgY > txtY) {
-        let SAPC = (Math.pow(bgY, normBG) - Math.pow(txtY, normTXT)) * 1.14;
-        return SAPC < 0.1 ? 0.0 : SAPC * 100 - 40;
-    } else {
-        let SAPC = (Math.pow(bgY, revBG) - Math.pow(txtY, revTXT)) * 1.14;
-        return SAPC > -0.1 ? 0.0 : SAPC * 100 + 40;
+      const distance = Math.hypot(cA.x - cB.x, cA.y - cB.y);
+      if (distance < 24) {
+        collisions.push({ elA: elA.id, elB: elB.id, distance: Math.round(distance * 10) / 10 });
+      }
     }
+  }
+  return collisions;
 }
 
-function analyzeSpatialCollisions(elements) {
-    const collisions = [];
-    for (let i = 0; i < elements.length; i++) {
-        for (let j = i + 1; j < elements.length; j++) {
-            const a = elements[i];
-            const b = elements[j];
-            const dist = Math.hypot(a.centroid.x - b.centroid.x, a.centroid.y - b.centroid.y);
+/**
+ * Kendall's Tau (τ) Rank Correlation for Reading Order (WCAG 2.4.3)
+ */
+export function calculateKendallTau(arrA, arrB) {
+  if (arrA.length < 2 || arrB.length < 2 || arrA.length !== arrB.length) return 1.0;
+  let concordant = 0;
+  let discordant = 0;
+  const n = arrA.length;
 
-            const aIsSubTarget = a.rect.width < 24 || a.rect.height < 24;
-            const bIsSubTarget = b.rect.width < 24 || b.rect.height < 24;
-
-            if (dist < 24 && (aIsSubTarget || bIsSubTarget)) {
-                collisions.push({
-                    sourceNode: a.id,
-                    sourceText: a.text,
-                    targetNode: b.id,
-                    targetText: b.text,
-                    distance: Number(dist.toFixed(1))
-                });
-            }
-        }
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const aDiff = arrA.indexOf(arrA[i]) - arrA.indexOf(arrA[j]);
+      const bDiff = arrB.indexOf(arrA[i]) - arrB.indexOf(arrA[j]);
+      if (aDiff * bDiff > 0) concordant++;
+      else if (aDiff * bDiff < 0) discordant++;
     }
-    return collisions;
-}
+  }
 
-function calculateKendallTau(domOrder, spatialOrder) {
-    const n = domOrder.length;
-    if (n < 2) return 1.0;
-    let concordant = 0, discordant = 0;
-    for (let i = 0; i < n; i++) {
-        for (let j = i + 1; j < n; j++) {
-            const product = (domOrder[i] - domOrder[j]) * (spatialOrder[i] - spatialOrder[j]);
-            if (product > 0) concordant++;
-            else if (product < 0) discordant++;
-        }
-    }
-    return (concordant - discordant) / ((n * (n - 1)) / 2);
+  const totalPairs = (n * (n - 1)) / 2;
+  return totalPairs === 0 ? 1.0 : Math.round(((concordant - discordant) / totalPairs) * 100) / 100;
 }
-
-export { calculateAPCA, analyzeSpatialCollisions, calculateKendallTau };
-};
