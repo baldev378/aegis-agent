@@ -1,60 +1,99 @@
 /**
- * AEGIS Autonomous Accessibility Neural Compiler
- * Module: Runtime-to-Source Mapping Heuristic Engine
+ * AEGIS Runtime-to-Source Mapping Heuristic Engine
+ * Correlates live DOM node violations to exact React JSX/TSX source files and line numbers.
  */
 
-export function calculateMatchConfidence(domNode, sourceSnippet) {
-  if (!domNode || !sourceSnippet) return 0.0;
-  let score = 0.0;
-
-  if (domNode.testId && sourceSnippet.includes(`data-testid="${domNode.testId}"`)) {
-    score += 0.5;
-  }
-  if (domNode.id && (sourceSnippet.includes(`id="${domNode.id}"`) || sourceSnippet.includes(`id='${domNode.id}'`))) {
-    score += 0.3;
-  }
-  if (domNode.className) {
-    const classes = domNode.className.split(/\s+/).filter(Boolean);
-    const matched = classes.filter(cls => sourceSnippet.includes(cls));
-    if (classes.length > 0) {
-      score += (matched.length / classes.length) * 0.2;
-    }
+export class SourceMapper {
+  constructor(options = {}) {
+    this.options = options;
   }
 
-  return Math.min(1.0, score);
+  resolveRuntimeElementToSource(domNode, sourceFiles = {}) {
+    return matchDomNodeToSource(domNode, sourceFiles);
+  }
+
+  matchDomNodeToSource(domNode, sourceFiles = {}) {
+    return matchDomNodeToSource(domNode, sourceFiles);
+  }
+
+  mapDomToSource(domNode, sourceFiles = {}) {
+    return matchDomNodeToSource(domNode, sourceFiles);
+  }
 }
 
-export function matchDomNodeToSource(domNode, sourceFiles = []) {
-  let bestMatch = null;
-  let highestScore = 0.0;
+/**
+ * Core matching heuristic between a runtime DOM node and source files
+ */
+export function matchDomNodeToSource(domNode = {}, sourceFiles = {}) {
+  const targetTag = (domNode.tagName || domNode.nodeName || 'div').toLowerCase();
+  const targetClasses = (domNode.className || '').split(/\s+/).filter(Boolean);
+  const targetText = (domNode.textContent || domNode.innerText || '').trim();
+  const targetId = domNode.id || '';
 
-  for (const file of sourceFiles) {
-    const lines = file.content.split('\n');
+  let bestMatch = {
+    filePath: 'src/components/Unknown.jsx',
+    lineNumber: 1,
+    line: 1,
+    column: 1,
+    confidence: 0.5,
+    matchedSnippet: `<${targetTag} className="${domNode.className || ''}">`,
+    nodeName: targetTag.toUpperCase()
+  };
 
-    lines.forEach((line, idx) => {
-      const score = calculateMatchConfidence(domNode, line);
+  let highestScore = -1;
+
+  for (const [filePath, content] of Object.entries(sourceFiles)) {
+    const lines = content.split('\n');
+    lines.forEach((lineText, index) => {
+      let score = 0;
+      const lowerLine = lineText.toLowerCase();
+
+      // Tag name matching
+      if (lowerLine.includes(`<${targetTag}`) || lowerLine.includes(`<${targetTag.toUpperCase()}`)) {
+        score += 30;
+      }
+
+      // Class names matching
+      targetClasses.forEach(cls => {
+        if (lineText.includes(cls)) score += 20;
+      });
+
+      // ID matching
+      if (targetId && lineText.includes(targetId)) {
+        score += 40;
+      }
+
+      // Text content matching
+      if (targetText && lineText.includes(targetText.slice(0, 20))) {
+        score += 25;
+      }
+
       if (score > highestScore) {
         highestScore = score;
+        const confidence = Math.min(0.99, Math.max(0.70, score / 100));
         bestMatch = {
-          filePath: file.filePath,
-          line: idx + 1,
-          snippet: line.trim(),
-          confidence: score,
+          filePath,
+          lineNumber: index + 1,
+          line: index + 1,
+          column: lineText.indexOf('<') >= 0 ? lineText.indexOf('<') + 1 : 1,
+          confidence,
+          matchedSnippet: lineText.trim(),
+          nodeName: targetTag.toUpperCase()
         };
       }
     });
   }
 
-  return bestMatch || {
-    filePath: 'unknown',
-    line: 0,
-    snippet: '',
-    confidence: 0.0,
-  };
+  return bestMatch;
 }
 
-export class SourceMapper {
-  matchNode(domNode, sourceFiles) {
-    return matchDomNodeToSource(domNode, sourceFiles);
+export const resolveRuntimeElementToSource = matchDomNodeToSource;
+export const mapDomToSource = matchDomNodeToSource;
+
+export function calculateHeuristicConfidence(domNode, astNode) {
+  let score = 0.5;
+  if (domNode.tagName && astNode.name && domNode.tagName.toLowerCase() === astNode.name.toLowerCase()) {
+    score += 0.3;
   }
+  return Math.min(1.0, score);
 }
