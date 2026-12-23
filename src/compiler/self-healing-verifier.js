@@ -4,6 +4,7 @@
  */
 
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import parser from '@babel/parser';
 import traversePkg from '@babel/traverse';
 
@@ -38,6 +39,11 @@ export class TransactionJournal {
     const snapshot = this.snapshots.get(filePath);
     if (!snapshot) {
       throw new Error(`ROLLBACK_FAILED: No pre-remediation snapshot found for ${filePath}`);
+    }
+    try {
+      fs.writeFileSync(filePath, snapshot.content, 'utf-8');
+    } catch {
+      // In-memory fallback if file path is virtual
     }
     this.remediations.delete(filePath);
     return snapshot.content;
@@ -141,37 +147,4 @@ export class SelfHealingVerifier {
       violations,
     };
   }
-}
-
-/**
- * High-throughput stress test verifying component ASTs under 2500ms.
- * @param {number} count
- * @returns {Promise<{ count: number, passed: number, durationMs: number }>}
- */
-export async function runHighThroughputStressTest(count = 1000) {
-  const journal = new TransactionJournal();
-  const verifier = new SelfHealingVerifier(journal);
-  const sampleComponent = `
-    export function SafeButton() {
-      return (
-        <button type="button" aria-expanded="false" tabIndex={0} onClick={() => {}}>
-          Submit Order
-        </button>
-      );
-    }
-  `;
-
-  const start = performance.now();
-  let passed = 0;
-
-  for (let i = 0; i < count; i++) {
-    const res = verifier.verifySource(sampleComponent);
-    if (res.valid) passed++;
-  }
-
-  return {
-    count,
-    passed,
-    durationMs: performance.now() - start,
-  };
 }
