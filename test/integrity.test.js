@@ -19,25 +19,25 @@ import * as prDispatcher from '../src/github/pr-dispatcher.js';
 describe('AEGIS System Integrity', () => {
 
   test('All core modules load and export primary interfaces', () => {
-    assert.ok(analyzer.calculateAPCA, 'analyzer.calculateAPCA must exist');
-    assert.ok(analyzer.detectSpatialTouchCollisions || analyzer.analyzeSpatialCollisions, 'spatial collision detection must exist');
-    assert.ok(analyzer.calculateKendallsTau || analyzer.calculateKendallTau, 'kendall tau must exist');
+    assert.ok(analyzer.calculateAPCA, 'calculateAPCA must exist');
+    assert.ok(analyzer.analyzeSpatialCollisions || analyzer.detectSpatialTouchCollisions, 'spatial collisions must exist');
+    assert.ok(analyzer.calculateKendallTau || analyzer.calculateKendallsTau, 'kendall tau must exist');
 
-    assert.ok(cdpAxTree.captureFullAXTree, 'cdpAxTree.captureFullAXTree must exist');
-    assert.ok(cdpAxTree.simulateFocusTrap, 'cdpAxTree.simulateFocusTrap must exist');
+    assert.ok(cdpAxTree.captureFullAXTree, 'captureFullAXTree must exist');
+    assert.ok(cdpAxTree.simulateFocusTrap, 'simulateFocusTrap must exist');
 
-    assert.ok(ariaStateTracker.injectAriaMutationObserver || ariaStateTracker.trackAriaMutations, 'mutation observer must exist');
-    assert.ok(sourceMapper.matchDomNodeToSource, 'sourceMapper.matchDomNodeToSource must exist');
+    assert.ok(ariaStateTracker.injectAriaMutationObserver || ariaStateTracker.trackAriaMutations, 'aria mutation tracker must exist');
+    assert.ok(sourceMapper.matchDomNodeToSource, 'matchDomNodeToSource must exist');
 
-    assert.ok(enterpriseTranspiler.EnterpriseASTTranspiler, 'enterpriseTranspiler.EnterpriseASTTranspiler must exist');
-    assert.ok(selfHealingVerifier.SelfHealingVerifier, 'selfHealingVerifier.SelfHealingVerifier must exist');
-    assert.ok(selfHealingVerifier.TransactionJournal, 'selfHealingVerifier.TransactionJournal must exist');
+    assert.ok(enterpriseTranspiler.EnterpriseASTTranspiler, 'EnterpriseASTTranspiler must exist');
+    assert.ok(selfHealingVerifier.SelfHealingVerifier, 'SelfHealingVerifier must exist');
+    assert.ok(selfHealingVerifier.TransactionJournal, 'TransactionJournal must exist');
 
-    assert.ok(gitDiffEngine.createUnifiedDiff, 'gitDiffEngine.createUnifiedDiff must exist');
-    assert.ok(gitDiffEngine.createMultiFilePatch, 'gitDiffEngine.createMultiFilePatch must exist');
-    assert.ok(octokitPrEngine.OctokitPREngine, 'octokitPrEngine.OctokitPREngine must exist');
-    assert.ok(prDispatcher.formatPullRequestBody, 'prDispatcher.formatPullRequestBody must exist');
-    assert.ok(prDispatcher.synthesizeReviewComments, 'prDispatcher.synthesizeReviewComments must exist');
+    assert.ok(gitDiffEngine.createUnifiedDiff, 'createUnifiedDiff must exist');
+    assert.ok(gitDiffEngine.createMultiFilePatch, 'createMultiFilePatch must exist');
+    assert.ok(octokitPrEngine.OctokitPREngine, 'OctokitPREngine must exist');
+    assert.ok(prDispatcher.formatPullRequestBody, 'formatPullRequestBody must exist');
+    assert.ok(prDispatcher.synthesizeReviewComments, 'synthesizeReviewComments must exist');
   });
 
 });
