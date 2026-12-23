@@ -1,133 +1,60 @@
-import fs from 'fs';
-import path from 'path';
-
 /**
- * AEGIS Runtime-to-Source Mapping Engine (Week 3: Days 15–21)
- * Correlates runtime DOM accessibility violations directly to local JSX/TSX
- * source files and line coordinates with mathematical confidence scoring.
+ * AEGIS Autonomous Accessibility Neural Compiler
+ * Module: Runtime-to-Source Mapping Heuristic Engine
  */
-export class SourceMapper {
-  constructor(srcDir = './src') {
-    this.srcDir = srcDir;
-    this.componentIndex = new Map();
-    this.buildComponentIndex();
+
+export function calculateMatchConfidence(domNode, sourceSnippet) {
+  if (!domNode || !sourceSnippet) return 0.0;
+  let score = 0.0;
+
+  if (domNode.testId && sourceSnippet.includes(`data-testid="${domNode.testId}"`)) {
+    score += 0.5;
   }
-
-  buildComponentIndex() {
-    if (!fs.existsSync(this.srcDir)) return;
-
-    const files = this.getAllFiles(this.srcDir);
-    for (const file of files) {
-      if (/\.(jsx|tsx|js|ts)$/.test(file) && !/\.(test|spec)\./.test(file)) {
-        const content = fs.readFileSync(file, 'utf-8');
-        const signatures = this.extractComponentSignatures(content);
-        this.componentIndex.set(file, signatures);
-      }
+  if (domNode.id && (sourceSnippet.includes(`id="${domNode.id}"`) || sourceSnippet.includes(`id='${domNode.id}'`))) {
+    score += 0.3;
+  }
+  if (domNode.className) {
+    const classes = domNode.className.split(/\s+/).filter(Boolean);
+    const matched = classes.filter(cls => sourceSnippet.includes(cls));
+    if (classes.length > 0) {
+      score += (matched.length / classes.length) * 0.2;
     }
   }
 
-  getAllFiles(dir) {
-    let results = [];
-    if (!fs.existsSync(dir)) return results;
-    const list = fs.readdirSync(dir);
-    for (const file of list) {
-      const fullPath = path.join(dir, file);
-      const stat = fs.statSync(fullPath);
-      if (stat && stat.isDirectory()) {
-        if (!['node_modules', '.git', 'dist', 'build', '.next'].includes(file)) {
-          results = results.concat(this.getAllFiles(fullPath));
-        }
-      } else {
-        results.push(fullPath);
-      }
-    }
-    return results;
-  }
+  return Math.min(1.0, score);
+}
 
-  extractComponentSignatures(content) {
-    const lines = content.split('\n');
-    const signatures = [];
+export function matchDomNodeToSource(domNode, sourceFiles = []) {
+  let bestMatch = null;
+  let highestScore = 0.0;
 
-    lines.forEach((line, index) => {
-      const classMatch = line.match(/className=["']([^"']+)["']/);
-      const idMatch = line.match(/id=["']([^"']+)["']/);
-      const testIdMatch = line.match(/data-testid=["']([^"']+)["']/);
-      const textMatch = line.match(/>([^<>{]+)</);
-      const tagMatch = line.match(/<([A-Za-z0-9_]+)/);
+  for (const file of sourceFiles) {
+    const lines = file.content.split('\n');
 
-      if (classMatch || idMatch || testIdMatch || textMatch || tagMatch) {
-        signatures.push({
-          lineNumber: index + 1,
-          tagName: tagMatch ? tagMatch[1].toLowerCase() : null,
-          className: classMatch ? classMatch[1] : null,
-          id: idMatch ? idMatch[1] : null,
-          testId: testIdMatch ? testIdMatch[1] : null,
-          textSnippet: textMatch ? textMatch[1].trim() : null,
-          rawLine: line.trim()
-        });
+    lines.forEach((line, idx) => {
+      const score = calculateMatchConfidence(domNode, line);
+      if (score > highestScore) {
+        highestScore = score;
+        bestMatch = {
+          filePath: file.filePath,
+          line: idx + 1,
+          snippet: line.trim(),
+          confidence: score,
+        };
       }
     });
-
-    return signatures;
   }
 
-  /**
-   * Resolves a runtime DOM element to its source code origin with a confidence score (0-100%).
-   */
-  resolveRuntimeElementToSource(runtimeElement) {
-    let bestMatch = null;
-    let highestConfidence = 0;
+  return bestMatch || {
+    filePath: 'unknown',
+    line: 0,
+    snippet: '',
+    confidence: 0.0,
+  };
+}
 
-    for (const [filePath, signatures] of this.componentIndex.entries()) {
-      for (const sig of signatures) {
-        let confidence = 0;
-
-        // Weight 1: Exact ID match (Highest reliability)
-        if (runtimeElement.id && sig.id && runtimeElement.id === sig.id) {
-          confidence += 80;
-        }
-
-        // Weight 2: data-testid match
-        if (runtimeElement.testId && sig.testId && runtimeElement.testId === sig.testId) {
-          confidence += 85;
-        }
-
-        // Weight 3: Class name / Tailwind token intersection
-        if (runtimeElement.className && sig.className) {
-          const rClasses = runtimeElement.className.split(/\s+/).filter(Boolean);
-          const sClasses = sig.className.split(/\s+/).filter(Boolean);
-          const common = rClasses.filter((c) => sClasses.includes(c));
-
-          if (common.length > 0) {
-            confidence += Math.min(45, (common.length / rClasses.length) * 45);
-          }
-        }
-
-        // Weight 4: Text content snippet
-        if (runtimeElement.innerText && sig.textSnippet) {
-          const rText = runtimeElement.innerText.trim();
-          if (rText === sig.textSnippet || sig.textSnippet.includes(rText) || rText.includes(sig.textSnippet)) {
-            confidence += 40;
-          }
-        }
-
-        // Tag matching bonus
-        if (runtimeElement.tagName && sig.tagName && runtimeElement.tagName.toLowerCase() === sig.tagName) {
-          confidence += 10;
-        }
-
-        if (confidence > highestConfidence && confidence >= 40) {
-          highestConfidence = confidence;
-          bestMatch = {
-            filePath,
-            lineNumber: sig.lineNumber,
-            confidence: Math.min(100, Math.round(confidence)),
-            matchedSignature: sig.rawLine
-          };
-        }
-      }
-    }
-
-    return bestMatch;
+export class SourceMapper {
+  matchNode(domNode, sourceFiles) {
+    return matchDomNodeToSource(domNode, sourceFiles);
   }
 }
