@@ -3,10 +3,12 @@
   "version": "1.0.0",
   "description": "Enterprise Autonomous Accessibility Neural Compiler & AST Remediation Agent",
   "main": "bin/agent.js",
+  "type": "module",
   "bin": {
     "aegis": "./bin/agent.js"
   },
   "scripts": {
+    "test": "node --test test/*.test.js",
     "start": "node bin/agent.js",
     "audit": "node bin/agent.js https://percivalclo.com"
   },
@@ -15,6 +17,7 @@
     "@babel/generator": "^7.26.5",
     "@babel/parser": "^7.26.7",
     "@babel/traverse": "^7.26.7",
+    "@babel/types": "^7.26.7",
     "playwright": "^1.50.1"
   }
 }
