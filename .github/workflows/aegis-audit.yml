@@ -1,4 +1,4 @@
-name: AEGIS Autonomous Accessibility CI/CD
+name: AEGIS Complete Repository Audit
 
 on:
   push:
@@ -7,100 +7,95 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: write
-
 jobs:
-  audit-and-remediate:
+  diagnostic-audit:
+    name: Multi-Suite Diagnostic Runner
     runs-on: ubuntu-latest
+    timeout-minutes: 5
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout Codebase
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js Environment
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: 'npm'
 
       - name: Install Dependencies
-        run: npm install
+        run: npm ci || npm install
 
-      - name: Install Playwright Chromium Browser
+      - name: Install Playwright Browsers
         run: npx playwright install --with-deps chromium
 
-      - name: Comprehensive Multi-Suite Error Diagnostic
+      - name: Execute Diagnostics Across All 7 Suites
+        id: diagnostics
         run: |
-          node -e "
-          import fs from 'node:fs';
-          import path from 'node:path';
-          import { spawnSync } from 'node:child_process';
+          node -e '
+          import { spawnSync } from "node:child_process";
+          import fs from "node:fs";
 
-          const testDir = 'test';
-          const files = fs.readdirSync(testDir).filter(f => f.endsWith('.test.js')).sort();
+          const suites = [
+            "test/engine.test.js",
+            "test/integrity.test.js",
+            "test/week2.test.js",
+            "test/week3.test.js",
+            "test/week4.test.js",
+            "test/week5.test.js",
+            "test/week6.test.js"
+          ];
 
-          console.log('===============================================================');
-          console.log('🔍 AEGIS REPOSITORY ERROR DIAGNOSTIC: EVALUATING ALL SUITES');
-          console.log('===============================================================\n');
+          let summaryMarkdown = "## 🔍 AEGIS Complete Repository Diagnostic Report\n\n";
+          summaryMarkdown += "| Test Suite File | Status | Core Issue Detected |\n";
+          summaryMarkdown += "| :--- | :---: | :--- |\n";
 
-          let failedSuites = 0;
-          let passedSuites = 0;
-          const summaryRows = [];
-          const errorDetails = [];
+          const failureLogs = [];
+          let hasFailures = false;
 
-          for (const file of files) {
-            const filePath = path.join(testDir, file);
-            const res = spawnSync('node', ['--test', filePath], { encoding: 'utf-8' });
+          for (const suite of suites) {
+            if (!fs.existsSync(suite)) {
+              summaryMarkdown += `| \`${suite}\` | ⚠️ SKIP | File not found |\n`;
+              continue;
+            }
 
-            if (res.status === 0) {
-              passedSuites++;
-              summaryRows.push('| \`' + file + '\` | ✅ PASS | Clean execution |');
-              console.log('✅ PASS: ' + file);
+            // Strict 15-second timeout per test suite to prevent freezing
+            const result = spawnSync("node", ["--test", suite], {
+              encoding: "utf-8",
+              timeout: 15000,
+              env: { ...process.env, CI: "true" }
+            });
+
+            if (result.error && result.error.code === "ETIMEDOUT") {
+              hasFailures = true;
+              summaryMarkdown += `| \`${suite}\` | ❌ FAIL | Execution timed out after 15s |\n`;
+              failureLogs.push(`### ❌ Timed Out Suite: ${suite}\n\nTest hung and exceeded 15-second execution limit.`);
+              continue;
+            }
+
+            if (result.status === 0) {
+              summaryMarkdown += `| \`${suite}\` | 🟢 PASS | Clean execution |\n`;
             } else {
-              failedSuites++;
-              const combined = (res.stdout || '') + '\n' + (res.stderr || '');
+              hasFailures = true;
+              const output = (result.stderr || "") + "\n" + (result.stdout || "");
+              const coreErrorMatch = output.match(/error: [^\n]+/i) || output.match(/AssertionError[^\n]+/i) || output.match(/SyntaxError[^\n]+/i) || ["Test assertions failed"];
+              const coreIssue = coreErrorMatch[0].replace(/\|/g, "\\|").slice(0, 80);
 
-              const keyError = combined.split('\n')
-                .find(l => l.includes('Error:') || l.includes('SyntaxError') || l.includes('ReferenceError') || l.includes('AssertionError'))
-                || 'Test assertions failed';
-
-              summaryRows.push('| \`' + file + '\` | ❌ FAIL | \`' + keyError.trim().slice(0, 80) + '\` |');
-              errorDetails.push('### ❌ Failed Suite: ' + file + '\n\`\`\`text\n' + combined.trim() + '\n\`\`\`\n');
-              console.log('❌ FAIL: ' + file + ' -> ' + keyError.trim());
+              summaryMarkdown += `| \`${suite}\` | ❌ FAIL | ${coreIssue} |\n`;
+              failureLogs.push(`### ❌ Failed Suite: ${suite}\n\n\`\`\`tap\n${output.slice(-2500)}\n\`\`\``);
             }
           }
 
-          let markdown = '## 🔍 AEGIS Complete Repository Diagnostic Report\n\n';
-          markdown += '| Test Suite File | Status | Core Issue Detected |\n| :--- | :--- | :--- |\n';
-          markdown += summaryRows.join('\n') + '\n\n';
+          if (failureLogs.length > 0) {
+            summaryMarkdown += "\n### 📋 Failure Details\n\n" + failureLogs.join("\n\n");
+          }
 
-          if (errorDetails.length > 0) {
-            markdown += '## 📋 All Error Stack Traces (Fix List)\n\n' + errorDetails.join('\n');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summaryMarkdown);
+
+          if (hasFailures) {
+            console.error("Diagnostic found failing test suites. See Step Summary.");
+            process.exit(1);
           } else {
-            markdown += '### 🎉 All test suites passed cleanly with 0 errors!\n';
+            console.log("All 7 test suites passed cleanly!");
           }
-
-          if (process.env.GITHUB_STEP_SUMMARY) {
-            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown, 'utf-8');
-          }
-
-          console.log('\n===============================================================');
-          console.log('DIAGNOSTIC SUMMARY: ' + passedSuites + ' Passed, ' + failedSuites + ' Failed');
-          console.log('===============================================================\n');
-
-          if (failedSuites > 0) process.exit(1);
-          "
-
-      - name: Execute Aegis Deep-Tech Agent
-        run: node bin/agent.js
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-
-      - name: Upload Remediation Artifacts
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: aegis-remediation-patch
-          path: artifacts/
+          '
