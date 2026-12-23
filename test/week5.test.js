@@ -3,19 +3,19 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import { SelfHealingVerifier, TransactionJournal } from '../src/compiler/self-healing-verifier.js';
 
+const VALID_COMPONENT_FIXTURE = `
+  export const SafeButton = () => {
+    return (
+      <button role="button" tabIndex={0} onKeyDown={(e) => {}} aria-label="Submit">
+        Click Me
+      </button>
+    );
+  };
+`;
+
 test('Week 5 Self-Healing: Valid Remediated Component Passes Verification', () => {
   const verifier = new SelfHealingVerifier();
-  const validCode = `
-    export const SafeButton = () => {
-      return (
-        <button role="button" tabIndex={0} onKeyDown={(e) => {}} aria-label="Submit">
-          Click Me
-        </button>
-      );
-    };
-  `;
-
-  const result = verifier.verifyComponent(validCode, 'SafeButton.tsx');
+  const result = verifier.verifyComponent(VALID_COMPONENT_FIXTURE, 'SafeButton.tsx');
   assert.equal(result.isValid, true);
   assert.equal(result.reverted, false);
   assert.equal(result.error, null);
@@ -111,18 +111,9 @@ test('Week 5 Transaction Journal: Executes atomic rollback on disk', () => {
 
 test('Week 5 Stress Test: 1,000 components validated under 2,500ms', () => {
   const verifier = new SelfHealingVerifier();
-  const validComponent = `
-    export const ValidNavbar = () => {
-      return (
-        <nav role="navigation">
-          <button role="button" tabIndex={0} onKeyDown={(e) => {}} aria-expanded="true">Menu</button>
-        </nav>
-      );
-    };
-  `;
+  const bench = verifier.benchmarkThroughput(VALID_COMPONENT_FIXTURE, 1000);
 
-  const bench = verifier.benchmarkThroughput(validComponent, 1000);
   assert.equal(bench.totalComponents, 1000);
   assert.equal(bench.passed, 1000);
-  assert.ok(bench.durationMs < 2500);
+  assert.ok(bench.durationMs < 2500, `Benchmark took ${bench.durationMs}ms`);
 });
