@@ -11,11 +11,6 @@ import * as t from '@babel/types';
 const traverse = traversePkg.default || traversePkg;
 const generate = generatorPkg.default || generatorPkg;
 
-/**
- * Parses React JSX/TSX source into Babel AST.
- * @param {string} code
- * @returns {import('@babel/types').File}
- */
 export function generateASTFromSource(code) {
   return parser.parse(code, {
     sourceType: 'module',
@@ -27,11 +22,6 @@ export function parseSourceToAST(code) {
   return generateASTFromSource(code);
 }
 
-/**
- * Generates formatted React JSX/TSX source from Babel AST.
- * @param {import('@babel/types').File} ast
- * @returns {string}
- */
 export function generateSourceFromAST(ast) {
   return generate(ast, { retainLines: false, compact: false }).code;
 }
@@ -62,7 +52,7 @@ export class EnterpriseASTTranspiler {
       JSXOpeningElement: (path) => {
         const elementName = path.node.name.name;
 
-        // Rule 1: Convert clickable non-semantic div/span to <button>
+        // Rule 1: Convert clickable div/span to <button>
         if (elementName === 'div' || elementName === 'span') {
           const hasClick = path.node.attributes.some(
             attr => t.isJSXAttribute(attr) && attr.name.name === 'onClick'
@@ -184,4 +174,10 @@ export class EnterpriseASTTranspiler {
       filePath,
     };
   }
+
+  transpileComponent(code, filePath) {
+    return this.transpileFile(code, filePath);
+  }
 }
+
+export const EnterpriseTranspiler = EnterpriseASTTranspiler;
