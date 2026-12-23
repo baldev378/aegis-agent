@@ -33,8 +33,12 @@ export class TransactionJournal {
   rollbackFile(filePath) {
     const snapshot = this.entries.get(filePath);
     if (!snapshot) return false;
-    fs.writeFileSync(filePath, snapshot.content, 'utf-8');
-    return true;
+    try {
+      fs.writeFileSync(filePath, snapshot.content, 'utf-8');
+      return true;
+    } catch (err) {
+      return false;
+    }
   }
 
   rollbackAll() {
@@ -44,7 +48,7 @@ export class TransactionJournal {
         fs.writeFileSync(filePath, snapshot.content, 'utf-8');
         rolledBack.push(filePath);
       } catch (err) {
-        // Continue restoring other files
+        // Continue
       }
     }
     return rolledBack;
@@ -73,9 +77,9 @@ export class EnterpriseSelfHealingVerifier {
   }
 
   benchmarkThroughput(count = 1000) {
-    const validComponent = `<button onClick={() => {}} aria-expanded={true}>Click</button>`;
+    const sample = `<button onClick={() => {}} aria-expanded={true}>Submit</button>`;
     for (let i = 0; i < count; i++) {
-      verifyComponent(validComponent);
+      verifyComponent(sample);
     }
     return count;
   }
@@ -83,10 +87,6 @@ export class EnterpriseSelfHealingVerifier {
 
 export const SelfHealingVerifier = EnterpriseSelfHealingVerifier;
 
-/**
- * Validates component code against syntax, ARIA 1.2, tabIndex, and React Hook invariants.
- * Returns strictly `true` if completely valid, `false` otherwise.
- */
 export function verifyComponent(code) {
   if (typeof code !== 'string') return false;
 
@@ -104,7 +104,7 @@ export function verifyComponent(code) {
 
   try {
     traverse(ast, {
-      // 1. React Hook Invariant Enforcement (hooks cannot be called inside conditionals/loops)
+      // 1. React Hook Invariant Enforcement
       CallExpression(path) {
         const callee = path.node.callee;
         if (t.isIdentifier(callee) && /^use[A-Z0-9]/.test(callee.name)) {
@@ -126,6 +126,7 @@ export function verifyComponent(code) {
 
       JSXElement(path) {
         const opening = path.node.openingElement;
+        const tagName = opening.name.name;
 
         // 2. Interactive Div / role="button" must have keyboard handler
         const roleAttr = opening.attributes.find(
@@ -139,7 +140,7 @@ export function verifyComponent(code) {
           a => t.isJSXAttribute(a) && (a.name.name === 'onKeyDown' || a.name.name === 'onKeyPress')
         );
 
-        if ((hasRoleButton || hasOnClick) && opening.name.name !== 'button' && !hasOnKeyDown) {
+        if ((hasRoleButton || hasOnClick) && tagName !== 'button' && !hasOnKeyDown) {
           isValid = false;
           path.stop();
         }
@@ -149,7 +150,7 @@ export function verifyComponent(code) {
           if (!t.isJSXAttribute(attr)) return;
           const attrName = attr.name.name;
 
-          // Numeric tabIndex check (reject string tabIndex or positive tabIndex)
+          // Reject string tabIndex
           if (attrName === 'tabIndex') {
             if (t.isStringLiteral(attr.value)) {
               isValid = false;
@@ -163,7 +164,7 @@ export function verifyComponent(code) {
             }
           }
 
-          // ARIA boolean attributes (must not have invalid strings like "yes", "1", "loud")
+          // ARIA boolean attributes
           if (['aria-expanded', 'aria-hidden', 'aria-selected', 'aria-checked', 'aria-modal', 'aria-atomic'].includes(attrName)) {
             if (t.isStringLiteral(attr.value)) {
               const val = attr.value.value;
@@ -190,7 +191,7 @@ export function verifyComponent(code) {
     return false;
   }
 
-  return isValid;
+  return Boolean(isValid);
 }
 
 export const verifyComponentRemediation = verifyComponent;
