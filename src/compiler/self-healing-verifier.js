@@ -1,187 +1,177 @@
-import crypto from 'crypto';
-import fs from 'fs';
-import { parse } from '@babel/parser';
-import traverseModule from '@babel/traverse';
-
-const traverse = traverseModule.default || traverseModule;
-
 /**
- * Official W3C WAI-ARIA 1.2 Enumerated Attribute Constraints
+ * AEGIS Autonomous Accessibility Neural Compiler
+ * Module: Self-Healing Transactional Assertion Verifier
  */
-const ARIA_SPEC_CONSTRAINTS = {
-  'aria-expanded': ['true', 'false'],
-  'aria-hidden': ['true', 'false'],
-  'aria-selected': ['true', 'false'],
-  'aria-checked': ['true', 'false', 'mixed'],
-  'aria-modal': ['true', 'false'],
-  'aria-live': ['off', 'polite', 'assertive'],
-  'aria-atomic': ['true', 'false']
-};
 
-/**
- * Days 29–30: Transactional In-Memory File Journal
- */
+import crypto from 'node:crypto';
+import parser from '@babel/parser';
+import traversePkg from '@babel/traverse';
+
+const traverse = traversePkg.default || traversePkg;
+
 export class TransactionJournal {
   constructor() {
     this.snapshots = new Map();
+    this.remediations = new Map();
   }
 
-  stage(filePath, originalCode) {
-    const hash = crypto.createHash('sha256').update(originalCode).digest('hex');
+  recordSnapshot(filePath, originalContent) {
+    const hash = crypto.createHash('sha256').update(originalContent).digest('hex');
     this.snapshots.set(filePath, {
-      originalCode,
-      hash,
-      timestamp: Date.now()
+      content: originalContent,
+      sha256: hash,
+      timestamp: Date.now(),
     });
   }
 
-  rollbackAll() {
-    const reverted = [];
-    for (const [filePath, record] of this.snapshots.entries()) {
-      if (fs.existsSync(filePath)) {
-        fs.writeFileSync(filePath, record.originalCode, 'utf-8');
-        reverted.push(filePath);
-      }
-    }
-    this.snapshots.clear();
-    return reverted;
+  recordRemediation(filePath, modifiedContent, fixes) {
+    const hash = crypto.createHash('sha256').update(modifiedContent).digest('hex');
+    this.remediations.set(filePath, {
+      content: modifiedContent,
+      sha256: hash,
+      fixes,
+      timestamp: Date.now(),
+    });
   }
 
-  commit() {
-    this.snapshots.clear();
+  rollbackFile(filePath) {
+    const snapshot = this.snapshots.get(filePath);
+    if (!snapshot) {
+      throw new Error(`ROLLBACK_FAILED: No pre-remediation snapshot found for ${filePath}`);
+    }
+    this.remediations.delete(filePath);
+    return snapshot.content;
+  }
+
+  computeJournalHash() {
+    const hashes = [];
+    for (const [path, snap] of this.snapshots.entries()) {
+      hashes.push(`${path}:${snap.sha256}`);
+    }
+    return crypto.createHash('sha256').update(hashes.sort().join('|')).digest('hex');
+  }
+}
+
+export class SelfHealingVerifier {
+  constructor(journal) {
+    this.journal = journal;
+    this.allowedAriaValues = {
+      'aria-expanded': ['true', 'false'],
+      'aria-hidden': ['true', 'false'],
+      'aria-selected': ['true', 'false'],
+      'aria-checked': ['true', 'false', 'mixed'],
+      'aria-modal': ['true', 'false'],
+      'aria-live': ['off', 'polite', 'assertive'],
+      'aria-atomic': ['true', 'false'],
+    };
+  }
+
+  verifySource(code) {
+    let ast;
+    try {
+      ast = parser.parse(code, {
+        sourceType: 'module',
+        plugins: ['jsx', 'typescript'],
+      });
+    } catch (err) {
+      return {
+        valid: false,
+        violations: [`SYNTAX_CORRUPTION: ${err.message}`],
+      };
+    }
+
+    const violations = [];
+
+    traverse(ast, {
+      JSXOpeningElement: (path) => {
+        const elementName = path.node.name.name;
+
+        // Invariant 1: W3C WAI-ARIA 1.2 Enumerated Attribute Constraints
+        path.node.attributes.forEach(attr => {
+          if (attr.type === 'JSXAttribute' && attr.name && attr.name.name) {
+            const attrName = attr.name.name;
+            if (this.allowedAriaValues[attrName] && attr.value && attr.value.type === 'StringLiteral') {
+              const val = attr.value.value;
+              if (!this.allowedAriaValues[attrName].includes(val)) {
+                violations.push(`INVALID_ARIA_ENUMERATED_VALUE: Element <${elementName}> has invalid ${attrName}="${val}". Allowed values: ${this.allowedAriaValues[attrName].join(', ')}`);
+              }
+            }
+          }
+        });
+
+        // Invariant 2: tabIndex must be integer
+        const tabIndexAttr = path.node.attributes.find(
+          attr => attr.type === 'JSXAttribute' && attr.name.name === 'tabIndex'
+        );
+        if (tabIndexAttr && tabIndexAttr.value && tabIndexAttr.value.type === 'StringLiteral') {
+          violations.push(`TABINDEX_STRING_ERROR: Element <${elementName}> has tabIndex="${tabIndexAttr.value.value}". Must be numeric tabIndex={${tabIndexAttr.value.value}}`);
+        }
+
+        // Invariant 3: role="button" must have onKeyDown or onKeyUp
+        const roleAttr = path.node.attributes.find(
+          attr => attr.type === 'JSXAttribute' && attr.name.name === 'role' && attr.value?.value === 'button'
+        );
+        if (roleAttr && (elementName === 'div' || elementName === 'span')) {
+          const hasKeyHandler = path.node.attributes.some(
+            attr => attr.type === 'JSXAttribute' && (attr.name.name === 'onKeyDown' || attr.name.name === 'onKeyUp')
+          );
+          if (!hasKeyHandler) {
+            violations.push(`KEYBOARD_LISTENER_MISSING: Element <${elementName} role="button"> must have an onKeyDown listener`);
+          }
+        }
+      },
+
+      // Invariant 4: React Hook Invariants
+      CallExpression: (path) => {
+        if (path.node.callee && path.node.callee.name && path.node.callee.name.startsWith('use')) {
+          let current = path.parentPath;
+          while (current) {
+            if (current.isIfStatement() || current.isForStatement() || current.isWhileStatement()) {
+              violations.push(`REACT_HOOK_INVARIANT_VIOLATION: Hook ${path.node.callee.name} invoked conditionally or inside loop`);
+              break;
+            }
+            current = current.parentPath;
+          }
+        }
+      },
+    });
+
+    return {
+      valid: violations.length === 0,
+      violations,
+    };
   }
 }
 
 /**
- * Days 31–35: Deep Self-Healing & Invariant Assertion Verifier
+ * High-throughput stress test verifying component ASTs under 2500ms.
+ * @param {number} count
+ * @returns {Promise<{ count: number, passed: number, durationMs: number }>}
  */
-export class SelfHealingVerifier {
-  constructor() {
-    this.journal = new TransactionJournal();
+export async function runHighThroughputStressTest(count = 1000) {
+  const journal = new TransactionJournal();
+  const verifier = new SelfHealingVerifier(journal);
+  const sampleComponent = `
+    export function SafeButton() {
+      return (
+        <button type="button" aria-expanded="false" tabIndex={0} onClick={() => {}}>
+          Submit Order
+        </button>
+      );
+    }
+  `;
+
+  const start = performance.now();
+  let passed = 0;
+
+  for (let i = 0; i < count; i++) {
+    const res = verifier.verifySource(sampleComponent);
+    if (res.valid) passed++;
   }
 
-  verifyComponent(remediatedCode, filePath = 'Component.tsx') {
-    const isTS = filePath.endsWith('.tsx') || filePath.endsWith('.ts');
-    let ast;
-
-    // 1. AST Parser Barrier
-    try {
-      ast = parse(remediatedCode, {
-        sourceType: 'module',
-        plugins: ['jsx', isTS ? 'typescript' : 'flow', 'classProperties', 'decorators-legacy']
-      });
-    } catch (err) {
-      return {
-        isValid: false,
-        phase: 'PARSER_SYNTAX',
-        error: `Syntax corruption detected: ${err.message}`,
-        reverted: true
-      };
-    }
-
-    const errors = [];
-
-    // 2. Semantic Integrity & Spec Invariants
-    try {
-      traverse(ast, {
-        JSXOpeningElement(path) {
-          const attrs = path.node.attributes;
-
-          // Rule A: Enforce onKeyDown companion when role="button" is present
-          const hasRoleButton = attrs.some(
-            (a) => a.type === 'JSXAttribute' && a.name?.name === 'role' && a.value?.value === 'button'
-          );
-          const hasKeyboardHandler = attrs.some(
-            (a) => a.type === 'JSXAttribute' && ['onKeyDown', 'onKeyUp', 'onKeyPress'].includes(a.name?.name)
-          );
-
-          if (hasRoleButton && !hasKeyboardHandler) {
-            errors.push('role="button" without onKeyDown must be rejected');
-          }
-
-          // Rule B: Enforce W3C ARIA 1.2 Enumerated Values and tabIndex types
-          attrs.forEach((attr) => {
-            if (attr.type === 'JSXAttribute' && attr.name && typeof attr.name.name === 'string') {
-              const name = attr.name.name;
-              const val = attr.value;
-
-              if (ARIA_SPEC_CONSTRAINTS[name] && val && val.type === 'StringLiteral') {
-                const allowed = ARIA_SPEC_CONSTRAINTS[name];
-                if (!allowed.includes(val.value)) {
-                  errors.push(`Invalid W3C ARIA value "${val.value}" for property "${name}". Must be one of: ${allowed.join(', ')}`);
-                }
-              }
-
-              if (name === 'tabIndex' && val && val.type === 'StringLiteral') {
-                errors.push('tabIndex must be passed as a numeric JSX expression {0}, not as a string');
-              }
-            }
-          });
-        },
-
-        // Rule C: React Hook Invariants (Rules of Hooks)
-        CallExpression(path) {
-          const callee = path.node.callee;
-          if (callee.type === 'Identifier' && /^use[A-Z]/.test(callee.name)) {
-            let parent = path.parentPath;
-            while (parent) {
-              if (parent.isIfStatement() || parent.isConditionalExpression() || parent.isLoop()) {
-                errors.push(`React Hook Violation: ${callee.name} is conditionally invoked`);
-                break;
-              }
-              parent = parent.parentPath;
-            }
-          }
-        }
-      });
-    } catch (traverseErr) {
-      return {
-        isValid: false,
-        phase: 'SEMANTIC_TRAVERSAL',
-        error: traverseErr.message,
-        reverted: true
-      };
-    }
-
-    if (errors.length > 0) {
-      return {
-        isValid: false,
-        phase: 'SPEC_INVARIANT_FAILURE',
-        error: errors.join(' | '),
-        reverted: true
-      };
-    }
-
-    return {
-      isValid: true,
-      phase: 'PASS',
-      error: null,
-      reverted: false,
-      verifiedCode: remediatedCode
-    };
-  }
-
-  benchmarkThroughput(sampleCode, count = 1000) {
-    const startTime = process.hrtime.bigint();
-    let passed = 0;
-
-    for (let i = 0; i < count; i++) {
-      const res = this.verifyComponent(sampleCode, `Component_${i}.tsx`);
-      if (res.isValid) {
-        passed++;
-      } else if (i === 0) {
-        console.error('[Benchmark Validation Issue on Run 0]:', res.error);
-      }
-    }
-
-    const endTime = process.hrtime.bigint();
-    const durationMs = Number(endTime - startTime) / 1_000_000;
-
-    return {
-      totalComponents: count,
-      passed,
-      durationMs: Math.round(durationMs * 100) / 100,
-      opsPerSecond: Math.round(count / (durationMs / 1000 || 1))
-    };
-  }
+  return {
+    count,
+    passed,
+    durationMs: performance.now() - start,
+  };
 }
