@@ -43,7 +43,7 @@ export class TransactionJournal {
     try {
       fs.writeFileSync(filePath, snapshot.content, 'utf-8');
     } catch {
-      // In-memory fallback if file path is virtual
+      // In-memory fallback if path is virtual
     }
     this.remediations.delete(filePath);
     return snapshot.content;
@@ -147,4 +147,32 @@ export class SelfHealingVerifier {
       violations,
     };
   }
+}
+
+export async function runHighThroughputStressTest(count = 1000) {
+  const journal = new TransactionJournal();
+  const verifier = new SelfHealingVerifier(journal);
+  const sampleComponent = `
+    export function SafeButton() {
+      return (
+        <button type="button" aria-expanded="false" tabIndex={0} onClick={() => {}}>
+          Submit Order
+        </button>
+      );
+    }
+  `;
+
+  const start = performance.now();
+  let passed = 0;
+
+  for (let i = 0; i < count; i++) {
+    const res = verifier.verifySource(sampleComponent);
+    if (res.valid) passed++;
+  }
+
+  return {
+    count,
+    passed,
+    durationMs: performance.now() - start,
+  };
 }
