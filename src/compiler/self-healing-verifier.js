@@ -25,6 +25,10 @@ export class TransactionJournal {
     });
   }
 
+  stage(filePath, originalContent) {
+    return this.recordSnapshot(filePath, originalContent);
+  }
+
   recordRemediation(filePath, modifiedContent, fixes) {
     const hash = crypto.createHash('sha256').update(modifiedContent).digest('hex');
     this.remediations.set(filePath, {
@@ -40,7 +44,6 @@ export class TransactionJournal {
     if (!snapshot) {
       throw new Error(`ROLLBACK_FAILED: No pre-remediation snapshot found for ${filePath}`);
     }
-    // Write original snapshot back to disk for atomic recovery
     try {
       fs.writeFileSync(filePath, snapshot.content, 'utf-8');
     } catch {
@@ -147,6 +150,14 @@ export class SelfHealingVerifier {
       valid: violations.length === 0,
       violations,
     };
+  }
+
+  verifyComponent(code) {
+    return this.verifySource(code);
+  }
+
+  async benchmarkThroughput(count = 1000) {
+    return runHighThroughputStressTest(count);
   }
 }
 
