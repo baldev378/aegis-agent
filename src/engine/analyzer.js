@@ -72,8 +72,5 @@ function calculateKendallTau(domOrder, spatialOrder) {
     return (concordant - discordant) / ((n * (n - 1)) / 2);
 }
 
-module.exports = {
-    calculateAPCA,
-    analyzeSpatialCollisions,
-    calculateKendallTau
+export { calculateAPCA, analyzeSpatialCollisions, calculateKendallTau };
 };
