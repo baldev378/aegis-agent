@@ -149,14 +149,22 @@ export function transpileSourceCode(code, options = {}) {
         }
       }
 
-      // 4. Form Controls Labeling
+      // 4. Form Controls Labeling (derives label from placeholder or id)
       if (tagName === 'input') {
-        const hasAriaLabel = opening.attributes.some(
-          attr => t.isJSXAttribute(attr) && (attr.name.name === 'aria-label' || attr.name.name === 'aria-labelledby' || attr.name.name === 'id')
+        const placeholderAttr = opening.attributes.find(
+          attr => t.isJSXAttribute(attr) && attr.name.name === 'placeholder'
         );
+        const hasAriaLabel = opening.attributes.some(
+          attr => t.isJSXAttribute(attr) && (attr.name.name === 'aria-label' || attr.name.name === 'aria-labelledby')
+        );
+
         if (!hasAriaLabel) {
+          let derivedLabel = 'Input field';
+          if (placeholderAttr && t.isStringLiteral(placeholderAttr.value)) {
+            derivedLabel = placeholderAttr.value.value;
+          }
           opening.attributes.push(
-            t.jsxAttribute(t.jsxIdentifier('aria-label'), t.stringLiteral('Input field'))
+            t.jsxAttribute(t.jsxIdentifier('aria-label'), t.stringLiteral(derivedLabel))
           );
           modified = true;
           remediationCount++;
