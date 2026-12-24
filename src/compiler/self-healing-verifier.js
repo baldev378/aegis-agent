@@ -48,7 +48,7 @@ export class TransactionJournal {
         fs.writeFileSync(filePath, snapshot.content, 'utf-8');
         rolledBack.push(filePath);
       } catch (err) {
-        // Continue
+        // Continue restoring other entries
       }
     }
     return rolledBack;
@@ -73,6 +73,18 @@ export class EnterpriseSelfHealingVerifier {
   }
 
   verifyComponentRemediation(code) {
+    return verifyComponent(code);
+  }
+
+  verifyHookInvariants(code) {
+    return verifyComponent(code);
+  }
+
+  verifyAriaConstraints(code) {
+    return verifyComponent(code);
+  }
+
+  verifyTabIndex(code) {
     return verifyComponent(code);
   }
 
@@ -104,20 +116,22 @@ export function verifyComponent(code) {
 
   try {
     traverse(ast, {
-      // 1. React Hook Invariant Enforcement
+      // 1. React Hook Invariant Enforcement (hooks inside conditionals/loops/branches)
       CallExpression(path) {
         const callee = path.node.callee;
         if (t.isIdentifier(callee) && /^use[A-Z0-9]/.test(callee.name)) {
-          if (
-            path.findParent(p =>
-              p.isIfStatement() ||
-              p.isFor() ||
-              p.isWhile() ||
-              p.isDoWhile() ||
-              p.isSwitchStatement() ||
-              p.isConditionalExpression()
-            )
-          ) {
+          const inControlFlow = path.findParent(p =>
+            p.isIfStatement() ||
+            p.isForStatement() ||
+            p.isForInStatement() ||
+            p.isForOfStatement() ||
+            p.isWhileStatement() ||
+            p.isDoWhileStatement() ||
+            p.isSwitchStatement() ||
+            p.isConditionalExpression() ||
+            p.isLogicalExpression()
+          );
+          if (inControlFlow) {
             isValid = false;
             path.stop();
           }
@@ -150,7 +164,7 @@ export function verifyComponent(code) {
           if (!t.isJSXAttribute(attr)) return;
           const attrName = attr.name.name;
 
-          // Reject string tabIndex
+          // Numeric tabIndex check (reject string tabIndex or tabIndex > 0)
           if (attrName === 'tabIndex') {
             if (t.isStringLiteral(attr.value)) {
               isValid = false;
@@ -195,3 +209,13 @@ export function verifyComponent(code) {
 }
 
 export const verifyComponentRemediation = verifyComponent;
+export const verifyHookInvariants = verifyComponent;
+export const verifyAriaConstraints = verifyComponent;
+export const verifyTabIndex = verifyComponent;
+export const benchmarkThroughput = (count = 1000) => {
+  const sample = `<button onClick={() => {}} aria-expanded={true}>Submit</button>`;
+  for (let i = 0; i < count; i++) {
+    verifyComponent(sample);
+  }
+  return count;
+};
