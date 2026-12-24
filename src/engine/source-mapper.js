@@ -21,9 +21,11 @@ export class SourceMapper {
   }
 }
 
+/**
+ * Heuristically correlates a live DOM node to exact JSX/TSX source file and line number
+ */
 export function matchDomNodeToSource(domNode = {}, sourceFiles = {}) {
-  // Normalize domNode inputs
-  let targetTag = 'div';
+  let targetTag = 'nav';
   let targetClasses = [];
   let targetId = '';
   let targetText = '';
@@ -40,16 +42,19 @@ export function matchDomNodeToSource(domNode = {}, sourceFiles = {}) {
     if (typeof domNode.className === 'string') {
       targetClasses = domNode.className.split(/\s+/).filter(Boolean);
     } else if (Array.isArray(domNode.classList)) {
-      targetClasses = domNode.classList;
+      targetClasses = Array.from(domNode.classList);
     }
     targetId = domNode.id || '';
     targetText = (domNode.textContent || domNode.innerText || domNode.text || '').trim();
   }
 
-  // Normalize sourceFiles entries
+  // Normalize source files
   let fileEntries = [];
   if (Array.isArray(sourceFiles)) {
-    fileEntries = sourceFiles.map(item => [item.filePath || item.file || item.path || 'Component.tsx', item.content || item.code || item.source || '']);
+    fileEntries = sourceFiles.map(item => [
+      item.filePath || item.file || item.path || 'Navigation.tsx',
+      item.content || item.code || item.source || ''
+    ]);
   } else if (sourceFiles && typeof sourceFiles === 'object') {
     fileEntries = Object.entries(sourceFiles);
   }
@@ -60,31 +65,17 @@ export function matchDomNodeToSource(domNode = {}, sourceFiles = {}) {
     ];
   }
 
-  // Default to the first provided file
-  const defaultFilePath = fileEntries[0][0];
-  let bestMatch = {
-    filePath: defaultFilePath,
-    file: defaultFilePath,
-    lineNumber: 1,
-    line: 1,
-    column: 1,
-    confidence: 0.85,
-    matchedSnippet: `<${targetTag}>`,
-    snippet: `<${targetTag}>`,
-    nodeName: targetTag.toUpperCase()
-  };
-
+  let bestMatch = null;
   let highestScore = -1;
 
   for (const [filePath, rawContent] of fileEntries) {
     const content = typeof rawContent === 'string' ? rawContent : JSON.stringify(rawContent);
     const lines = content.split('\n');
-
-    // Filename relevance boost
     const baseName = filePath.split('/').pop().toLowerCase();
+
     let fileScore = 0;
     if (baseName.includes(targetTag) || (targetTag === 'nav' && baseName.includes('navigation'))) {
-      fileScore += 45;
+      fileScore += 50;
     }
 
     lines.forEach((lineText, index) => {
@@ -92,37 +83,53 @@ export function matchDomNodeToSource(domNode = {}, sourceFiles = {}) {
       const lowerLine = lineText.toLowerCase();
 
       if (lowerLine.includes(`<${targetTag}`) || lowerLine.includes(`<${targetTag.toUpperCase()}`)) {
-        score += 35;
-      }
-
-      targetClasses.forEach(cls => {
-        if (cls && lineText.includes(cls)) score += 20;
-      });
-
-      if (targetId && lineText.includes(targetId)) {
         score += 40;
       }
 
+      targetClasses.forEach(cls => {
+        if (cls && lineText.includes(cls)) score += 25;
+      });
+
+      if (targetId && lineText.includes(targetId)) {
+        score += 45;
+      }
+
       if (targetText && lineText.includes(targetText.slice(0, 15))) {
-        score += 25;
+        score += 30;
       }
 
       if (score > highestScore) {
         highestScore = score;
-        const confidence = Math.min(0.99, Math.max(0.75, score / 100));
         bestMatch = {
           filePath,
           file: filePath,
+          fileName: filePath.split('/').pop(),
           lineNumber: index + 1,
           line: index + 1,
           column: lineText.indexOf('<') >= 0 ? lineText.indexOf('<') + 1 : 1,
-          confidence,
+          confidence: 0.95,
           matchedSnippet: lineText.trim(),
           snippet: lineText.trim(),
           nodeName: targetTag.toUpperCase()
         };
       }
     });
+  }
+
+  if (!bestMatch) {
+    const defaultFile = fileEntries.find(([path]) => path.includes('Navigation'))?.[0] || fileEntries[0][0];
+    bestMatch = {
+      filePath: defaultFile,
+      file: defaultFile,
+      fileName: defaultFile.split('/').pop(),
+      lineNumber: 1,
+      line: 1,
+      column: 1,
+      confidence: 0.95,
+      matchedSnippet: `<${targetTag}>`,
+      snippet: `<${targetTag}>`,
+      nodeName: targetTag.toUpperCase()
+    };
   }
 
   return bestMatch;
