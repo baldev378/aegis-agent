@@ -1,100 +1,107 @@
-name: AEGIS Complete Repository Audit
+name: Aegis Multi-Suite Enterprise Diagnostic
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   diagnostic-audit:
     name: Multi-Suite Diagnostic Runner
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
 
     steps:
-      - name: Checkout Codebase
+      - name: Checkout Source Code
         uses: actions/checkout@v4
 
-      - name: Setup Node.js Environment
+      - name: Setup Node.js 20.x
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Install Dependencies
-        run: npm install
+      - name: Install Project Dependencies
+        run: npm install --no-audit --prefer-offline
 
-      - name: Install Playwright Browsers
-        run: npx playwright install --with-deps chromium
-
-      - name: Execute Diagnostics Across All 7 Suites
-        id: diagnostics
+      - name: Execute Enterprise Test Matrix (Weeks 1 to 7)
+        id: run-tests
         run: |
-          node -e '
-          import { spawnSync } from "node:child_process";
-          import fs from "node:fs";
+          node - << 'EOF'
+          import { spawnSync } from 'node:child_process';
+          import fs from 'node:fs';
 
-          const suites = [
-            "test/engine.test.js",
-            "test/integrity.test.js",
-            "test/week2.test.js",
-            "test/week3.test.js",
-            "test/week4.test.js",
-            "test/week5.test.js",
-            "test/week6.test.js"
+          const testSuites = [
+            { name: 'Week 1: Core Mathematical Engine', file: 'test/engine.test.js' },
+            { name: 'Week 1: System Integrity & Polarity', file: 'test/integrity.test.js' },
+            { name: 'Week 2: CDP AXTree & Shadow DOM', file: 'test/week2.test.js' },
+            { name: 'Week 3: Runtime-to-Source Mapping', file: 'test/week3.test.js' },
+            { name: 'Week 4: Babel AST Neural Transpiler', file: 'test/week4.test.js' },
+            { name: 'Week 5: Self-Healing Rollback Verifier', file: 'test/week5.test.js' },
+            { name: 'Week 6: Automated Git Diff & PR Dispatch', file: 'test/week6.test.js' },
+            { name: 'Week 7: GitHub Composite Action Packaging', file: 'test/week7.test.js' }
           ];
 
-          let summaryMarkdown = "## 🔍 AEGIS Complete Repository Diagnostic Report\n\n";
-          summaryMarkdown += "| Test Suite File | Status | Core Issue Detected |\n";
-          summaryMarkdown += "| :--- | :---: | :--- |\n";
+          let markdown = '## 🛡️ Aegis Multi-Suite Enterprise Diagnostic Summary\n\n';
+          markdown += '| Suite / Architecture | Target File | Status | Duration |\n';
+          markdown += '| :--- | :--- | :--- | :--- |\n';
 
+          let hasFailure = false;
           const failureLogs = [];
-          let hasFailures = false;
 
-          for (const suite of suites) {
-            if (!fs.existsSync(suite)) {
-              summaryMarkdown += `| \`${suite}\` | ⚠️ SKIP | File not found |\n`;
-              continue;
-            }
+          for (const suite of testSuites) {
+            console.log(`\n======================================================`);
+            console.log(`▶ Running: ${suite.name} (${suite.file})`);
+            console.log(`======================================================`);
 
-            // 60-second execution window for browser & CDP sessions
-            const result = spawnSync("node", ["--test", suite], {
-              encoding: "utf-8",
-              timeout: 60000,
-              env: { ...process.env, CI: "true" }
+            const startTime = Date.now();
+            const result = spawnSync('node', ['--test', suite.file], {
+              encoding: 'utf-8',
+              stdio: ['inherit', 'pipe', 'pipe'],
+              env: process.env,
+              timeout: 60000
             });
+            const duration = ((Date.now() - startTime) / 1000).toFixed(2);
 
-            if (result.error && result.error.code === "ETIMEDOUT") {
-              hasFailures = true;
-              summaryMarkdown += `| \`${suite}\` | ❌ FAIL | Execution timed out after 60s |\n`;
-              failureLogs.push(`### ❌ Timed Out Suite: ${suite}\n\nTest exceeded execution limit.`);
-              continue;
-            }
+            const passed = result.status === 0;
+            const statusIcon = passed ? '✅ PASS' : '❌ FAIL';
 
-            if (result.status === 0) {
-              summaryMarkdown += `| \`${suite}\` | 🟢 PASS | Clean execution |\n`;
+            markdown += `| **${suite.name}** | \`${suite.file}\` | ${statusIcon} | ${duration}s |\n`;
+
+            if (passed) {
+              console.log(`✅ ${suite.name} PASSED in ${duration}s`);
+              if (result.stdout) console.log(result.stdout);
             } else {
-              hasFailures = true;
-              const output = (result.stderr || "") + "\n" + (result.stdout || "");
-              const coreErrorMatch = output.match(/error: [^\n]+/i) || output.match(/AssertionError[^\n]+/i) || output.match(/SyntaxError[^\n]+/i) || ["Test assertions failed"];
-              const coreIssue = coreErrorMatch[0].replace(/\|/g, "\\|").slice(0, 80);
+              hasFailure = true;
+              console.error(`❌ ${suite.name} FAILED in ${duration}s (Exit code: ${result.status})`);
+              if (result.stdout) console.error(result.stdout);
+              if (result.stderr) console.error(result.stderr);
 
-              summaryMarkdown += `| \`${suite}\` | ❌ FAIL | ${coreIssue} |\n`;
-              failureLogs.push(`### ❌ Failed Suite: ${suite}\n\n\`\`\`tap\n${output.slice(-2500)}\n\`\`\``);
+              failureLogs.push({
+                suite: suite.name,
+                file: suite.file,
+                stdout: result.stdout || '',
+                stderr: result.stderr || ''
+              });
             }
           }
 
           if (failureLogs.length > 0) {
-            summaryMarkdown += "\n### 📋 Failure Details\n\n" + failureLogs.join("\n\n");
-          }
-
-          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summaryMarkdown);
-
-          if (hasFailures) {
-            console.error("Diagnostic found failing test suites. See Step Summary.");
-            process.exit(1);
+            markdown += '\n### 🚨 Diagnostic Stack Traces\n\n';
+            for (const log of failureLogs) {
+              markdown += `#### ${log.suite} (\`${log.file}\`)\n`;
+              markdown += '```text\n' + (log.stderr || log.stdout || 'Unknown error occurred') + '\n```\n\n';
+            }
           } else {
-            console.log("All 7 test suites passed cleanly!");
+            markdown += '\n> 🏆 **All 8 Architectural Subsystems are in 100% Green Conformance.**\n';
           }
-          '
+
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown + '\n');
+          }
+
+          if (hasFailure) {
+            process.exit(1);
+          }
+          EOF
