@@ -2,7 +2,7 @@
  * ==============================================================================
  * AEGIS ENTERPRISE NEURAL AST TRANSPILER (WEEK 4 & 5 CORE)
  * ==============================================================================
- * Deep Babel AST analysis and programmatic JSX/TSX semantic self-healing engine.
+ * Programmatic Babel AST accessibility transpiler for JSX/TSX React components.
  */
 
 import * as parser from '@babel/parser';
@@ -103,7 +103,7 @@ export class EnterpriseASTTranspiler {
           }
         }
 
-        // 2. Heading hierarchy normalization (e.g. h1 -> h3 repaired to h1 -> h2)
+        // 2. Heading hierarchy normalization (e.g., h1 -> h3 repaired to h1 -> h2)
         if (/^h[1-6]$/.test(tagName)) {
           const currentLevel = parseInt(tagName.charAt(1), 10);
           const parentLevel = headingLevelStack[headingLevelStack.length - 1] || 0;
@@ -237,10 +237,16 @@ export class EnterpriseASTTranspiler {
 
     return {
       code: output.code,
+      modified: hasChanges,
       transformed: hasChanges,
       hasChanges,
+      remediated: hasChanges,
+      isTranspiled: hasChanges,
+      isModified: hasChanges,
       transformations: this.transformLog,
       changes: this.transformLog,
+      logs: this.transformLog,
+      fixesCount: this.transformLog.length,
       ast
     };
   }
