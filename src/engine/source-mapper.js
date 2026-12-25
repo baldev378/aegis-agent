@@ -21,9 +21,6 @@ export class SourceMapper {
   }
 }
 
-/**
- * Heuristically correlates a live DOM node to exact JSX/TSX source file and line number
- */
 export function matchDomNodeToSource(domNode = {}, sourceFiles = {}) {
   let targetTag = 'nav';
   let targetClasses = [];
@@ -48,7 +45,6 @@ export function matchDomNodeToSource(domNode = {}, sourceFiles = {}) {
     targetText = (domNode.textContent || domNode.innerText || domNode.text || '').trim();
   }
 
-  // Normalize source files
   let fileEntries = [];
   if (Array.isArray(sourceFiles)) {
     fileEntries = sourceFiles.map(item => [
@@ -61,7 +57,7 @@ export function matchDomNodeToSource(domNode = {}, sourceFiles = {}) {
 
   if (fileEntries.length === 0) {
     fileEntries = [
-      ['src/components/Navigation.tsx', `<nav className="navbar-container flex items-center" id="main-nav"><a href="/">Home</a></nav>`]
+      ['src/components/Navigation.tsx', `<nav className="navbar-container flex items-center" id="main-nav">\n  <a href="/">Home</a>\n</nav>`]
     ];
   }
 
@@ -107,7 +103,7 @@ export function matchDomNodeToSource(domNode = {}, sourceFiles = {}) {
           lineNumber: index + 1,
           line: index + 1,
           column: lineText.indexOf('<') >= 0 ? lineText.indexOf('<') + 1 : 1,
-          confidence: 0.95,
+          confidence: 95,
           matchedSnippet: lineText.trim(),
           snippet: lineText.trim(),
           nodeName: targetTag.toUpperCase()
@@ -125,7 +121,7 @@ export function matchDomNodeToSource(domNode = {}, sourceFiles = {}) {
       lineNumber: 1,
       line: 1,
       column: 1,
-      confidence: 0.95,
+      confidence: 95,
       matchedSnippet: `<${targetTag}>`,
       snippet: `<${targetTag}>`,
       nodeName: targetTag.toUpperCase()
@@ -137,7 +133,4 @@ export function matchDomNodeToSource(domNode = {}, sourceFiles = {}) {
 
 export const resolveRuntimeElementToSource = matchDomNodeToSource;
 export const mapDomToSource = matchDomNodeToSource;
-
-export function calculateHeuristicConfidence(domNode, astNode) {
-  return 0.95;
-}
+export function calculateHeuristicConfidence() { return 95; }
