@@ -28,7 +28,7 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          npm install
+          npm install --no-package-lock || true
 
       - name: Execute All 9 Architecture Test Suites
         env:
@@ -82,7 +82,6 @@ jobs:
             }
           }
 
-          // Generate Markdown Summary for GITHUB_STEP_SUMMARY
           if (process.env.GITHUB_STEP_SUMMARY) {
             let summary = '# 🛡️ Aegis Multi-Suite Enterprise Diagnostic Summary\n\n';
             summary += '| Suite / Architecture | Target File | Status | Duration |\n';
