@@ -9,8 +9,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { runAxeAudit, calculateAPCA, detectSpatialCollisions, calculateKendallsTau } from '../engine/analyzer.js';
-import { SourceMapper } from '../engine/source-mapper.js';
 import { EnterpriseASTTranspiler } from '../compiler/enterprise-transpiler.js';
 import { EnterpriseSelfHealingVerifier } from '../compiler/self-healing-verifier.js';
 import { GitDiffEngine } from '../github/git-diff-engine.js';
@@ -33,7 +31,6 @@ export class ActionRunner {
 
     this.transpiler = new EnterpriseASTTranspiler();
     this.verifier = new EnterpriseSelfHealingVerifier();
-    this.sourceMapper = new SourceMapper();
     this.octokit = new OctokitPREngine(this.inputs.githubToken, { owner: this.owner, repo: this.repo });
     this.dispatcher = new PRDispatcher(this.octokit);
 
@@ -77,23 +74,16 @@ export class ActionRunner {
     console.log(`======================================================\n`);
 
     try {
-      // Step 1: Scan and Collect Source Files
       const fullSrcPath = path.resolve(this.workspace, this.inputs.srcDir);
       const sourceFiles = this.collectSourceFiles(fullSrcPath);
       console.log(`📂 Discovered ${sourceFiles.length} React component(s) in ${this.inputs.srcDir}`);
 
-      if (sourceFiles.length === 0) {
-        console.log(`⚠️ No JSX/TSX source files found in ${this.inputs.srcDir}. Checking root directory...`);
-      }
-
-      // Step 2: Audit and Remediation Pipeline
       const fileModifications = [];
 
       for (const filePath of sourceFiles) {
         const relativePath = path.relative(this.workspace, filePath);
         const originalCode = fs.readFileSync(filePath, 'utf-8');
 
-        // Compile AST Transforms
         const transpileResult = this.transpiler.transpileComponent(originalCode, relativePath);
 
         if (transpileResult.violations.length > 0) {
@@ -109,7 +99,6 @@ export class ActionRunner {
           }
 
           if (this.inputs.autoFix && transpileResult.code !== originalCode) {
-            // Self-Healing Verification Stage
             const verifyResult = this.verifier.verifyComponent(transpileResult.code, relativePath);
 
             if (verifyResult.passed) {
@@ -136,7 +125,6 @@ export class ActionRunner {
         }
       }
 
-      // Step 3: Compute Compliance Score
       if (this.results.totalViolations > 0) {
         const resolvedRatio = this.results.fixedViolations / this.results.totalViolations;
         this.results.complianceScore = Math.round(resolvedRatio * 100);
@@ -144,7 +132,6 @@ export class ActionRunner {
         this.results.complianceScore = 100;
       }
 
-      // Step 4: Dispatch Pull Request if modifications exist
       if (fileModifications.length > 0 && this.inputs.autoFix && this.inputs.githubToken) {
         console.log(`\n🚀 Dispatching Autonomous Pull Request to ${this.owner}/${this.repo}...`);
         
@@ -166,11 +153,10 @@ export class ActionRunner {
           this.results.prUrl = prPayload?.prUrl || prPayload?.html_url || null;
           console.log(`✨ Pull Request Active: ${this.results.prUrl}`);
         } catch (prError) {
-          console.error(`⚠️ PR Dispatch warning: ${prError.message}. Proceeding with local summary.`);
+          console.warn(`⚠️ PR Dispatch warning: ${prError.message}. Proceeding with local summary.`);
         }
       }
 
-      // Step 5: Write Step Summary and Output Parameters
       await this.writeStepSummary(fileModifications);
       this.writeOutputs();
 
@@ -185,7 +171,6 @@ export class ActionRunner {
       }
       console.log(`======================================================\n`);
 
-      // Step 6: Check Exit Code Conditions
       if (this.inputs.failOnViolation && this.results.unresolvedViolations > 0) {
         console.error(`❌ Workflow failed: ${this.results.unresolvedViolations} unresolved critical accessibility violation(s) remain.`);
         process.exitCode = 1;
@@ -305,7 +290,6 @@ export class ActionRunner {
   }
 }
 
-// Auto-run if executed directly as script
 if (process.argv[1] && process.argv[1].endsWith('entrypoint.js')) {
   const runner = new ActionRunner();
   runner.run().catch(() => process.exit(1));
