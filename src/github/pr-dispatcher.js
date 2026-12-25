@@ -11,9 +11,6 @@ export class PRDispatcher {
     this.octokit = octokit;
   }
 
-  /**
-   * Formats comprehensive Pull Request body with compliance matrices.
-   */
   static formatPRBody(options = {}) {
     const {
       violations = [],
@@ -66,9 +63,10 @@ export class PRDispatcher {
     return md;
   }
 
-  /**
-   * Synthesizes inline review comments for modified lines.
-   */
+  static formatPullRequestBody(options) {
+    return this.formatPRBody(options);
+  }
+
   static createInlineReviewComments(violations = []) {
     return violations.map(v => ({
       path: v.file || v.filePath || 'component.jsx',
@@ -77,7 +75,15 @@ export class PRDispatcher {
     }));
   }
 
+  static synthesizeReviewComments(violations) {
+    return this.createInlineReviewComments(violations);
+  }
+
   formatPRBody(options) {
+    return PRDispatcher.formatPRBody(options);
+  }
+
+  formatPullRequestBody(options) {
     return PRDispatcher.formatPRBody(options);
   }
 
@@ -85,9 +91,10 @@ export class PRDispatcher {
     return PRDispatcher.createInlineReviewComments(violations);
   }
 
-  /**
-   * Dispatches PR to GitHub via Octokit instance.
-   */
+  synthesizeReviewComments(violations) {
+    return PRDispatcher.createInlineReviewComments(violations);
+  }
+
   async dispatchAccessibilityPR(options = {}) {
     const branchName = options.branchName || `aegis/a11y-${Date.now()}`;
     const baseBranch = options.baseBranch || 'main';
@@ -136,9 +143,10 @@ export class PRDispatcher {
   }
 }
 
-// Named exports for backward compatibility across all test suites
 export const formatPRBody = PRDispatcher.formatPRBody;
+export const formatPullRequestBody = PRDispatcher.formatPullRequestBody;
 export const createInlineReviewComments = PRDispatcher.createInlineReviewComments;
+export const synthesizeReviewComments = PRDispatcher.synthesizeReviewComments;
 export async function dispatchAccessibilityPR(octokit, options) {
   const dispatcher = new PRDispatcher(octokit);
   return dispatcher.dispatchAccessibilityPR(options);
