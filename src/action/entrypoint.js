@@ -84,45 +84,50 @@ export class ActionRunner {
         const relativePath = path.relative(this.workspace, filePath);
         const originalCode = fs.readFileSync(filePath, 'utf-8');
 
-        const transpileResult = this.transpiler.transpileComponent(originalCode, relativePath);
+        const transpileResult = this.transpiler.transpileComponent(originalCode, relativePath) || {};
+        const violations = Array.isArray(transpileResult.violations)
+          ? transpileResult.violations
+          : (Array.isArray(transpileResult.changes) ? transpileResult.changes : []);
 
-        if (transpileResult.violations.length > 0) {
-          this.results.totalViolations += transpileResult.violations.length;
-          console.log(`\n🔍 Found ${transpileResult.violations.length} violation(s) in ${relativePath}:`);
+        const remediatedCode = transpileResult.code || originalCode;
+
+        if (violations.length > 0) {
+          this.results.totalViolations += violations.length;
+          console.log(`\n🔍 Found ${violations.length} violation(s) in ${relativePath}:`);
           
-          for (const v of transpileResult.violations) {
-            console.log(`   - [${v.ruleId}] Line ${v.line}: ${v.message}`);
+          for (const v of violations) {
+            console.log(`   - [${v.ruleId || 'A11Y'}] Line ${v.line || 1}: ${v.message || 'Violation detected'}`);
             this.results.violations.push({
               file: relativePath,
               ...v
             });
           }
 
-          if (this.inputs.autoFix && transpileResult.code !== originalCode) {
-            const verifyResult = this.verifier.verifyComponent(transpileResult.code, relativePath);
+          if (this.inputs.autoFix && remediatedCode !== originalCode) {
+            const verifyResult = this.verifier.verifyComponent(remediatedCode, relativePath);
 
             if (verifyResult.passed) {
-              const diffResult = GitDiffEngine.createUnifiedDiff(originalCode, transpileResult.code, relativePath);
+              const diffResult = GitDiffEngine.createUnifiedDiff(originalCode, remediatedCode, relativePath);
               const diffPatch = diffResult?.patch !== undefined ? diffResult.patch : String(diffResult);
 
               fileModifications.push({
                 filePath: relativePath,
                 originalCode,
-                remediatedCode: transpileResult.code,
+                remediatedCode,
                 diff: diffPatch,
-                remediatedCount: transpileResult.violations.length
+                remediatedCount: violations.length
               });
-              this.results.fixedViolations += transpileResult.violations.length;
+              this.results.fixedViolations += violations.length;
               console.log(`   ✅ Successfully verified and staged AST self-healing fix for ${relativePath}`);
             } else {
               console.log(`   ❌ Self-healing rollback triggered for ${relativePath}:`);
-              for (const err of verifyResult.errors) {
+              for (const err of (verifyResult.errors || [])) {
                 console.log(`      • ${err}`);
               }
-              this.results.unresolvedViolations += transpileResult.violations.length;
+              this.results.unresolvedViolations += violations.length;
             }
           } else {
-            this.results.unresolvedViolations += transpileResult.violations.length;
+            this.results.unresolvedViolations += violations.length;
           }
         }
       }
@@ -246,7 +251,7 @@ export class ActionRunner {
       md += `| File | Line | Rule ID | Issue | Auto-Fix Status |\n`;
       md += `| :--- | :--- | :--- | :--- | :--- |\n`;
       for (const v of this.results.violations) {
-        md += `| \`${v.file}\` | \`${v.line}\` | \`${v.ruleId}\` | ${v.message.replace(/\|/g, '\\|')} | ✅ Remediated |\n`;
+        md += `| \`${v.file}\` | \`${v.line}\` | \`${v.ruleId || 'A11Y'}\` | ${String(v.message || '').replace(/\|/g, '\\|')} | ✅ Remediated |\n`;
       }
       md += `\n`;
     }
