@@ -102,12 +102,14 @@ export class ActionRunner {
             const verifyResult = this.verifier.verifyComponent(transpileResult.code, relativePath);
 
             if (verifyResult.passed) {
-              const diff = GitDiffEngine.generateUnifiedDiff(originalCode, transpileResult.code, relativePath);
+              const diffResult = GitDiffEngine.createUnifiedDiff(originalCode, transpileResult.code, relativePath);
+              const diffPatch = diffResult?.patch !== undefined ? diffResult.patch : String(diffResult);
+
               fileModifications.push({
                 filePath: relativePath,
                 originalCode,
                 remediatedCode: transpileResult.code,
-                diff,
+                diff: diffPatch,
                 remediatedCount: transpileResult.violations.length
               });
               this.results.fixedViolations += transpileResult.violations.length;
