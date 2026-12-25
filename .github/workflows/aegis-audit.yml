@@ -1,102 +1,114 @@
-name: 🛡️ AEGIS Enterprise Multi-Suite Test Runner
+name: Aegis Multi-Suite Enterprise Architecture Test
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 
 jobs:
-  aegis-audit:
+  audit-and-test:
     name: Execute Full 8-Week Architecture Test Suite
     runs-on: ubuntu-latest
+
     steps:
-      - name: 📥 Checkout Repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: ⚙️ Setup Node.js Runtime
+      - name: Setup Node.js Runtime
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: 'npm'
 
-      - name: 📦 Install Dependencies
-        run: npm ci || npm install
+      - name: Install Dependencies
+        run: |
+          npm install
 
-      - name: 🧪 Execute All 9 Architecture Test Suites
-        id: test_runner
+      - name: Execute All 9 Architecture Test Suites
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           node - << 'EOF'
-          import { execSync } from 'node:child_process';
+          import { spawnSync } from 'node:child_process';
           import fs from 'node:fs';
 
           const suites = [
-            { name: "Week 1: Core Mathematical Engine", file: "test/engine.test.js" },
-            { name: "Week 1: System Integrity & Polarity", file: "test/integrity.test.js" },
-            { name: "Week 2: CDP AXTree & Shadow DOM", file: "test/week2.test.js" },
-            { name: "Week 3: Runtime-to-Source Mapping", file: "test/week3.test.js" },
-            { name: "Week 4: Babel AST Neural Transpiler", file: "test/week4.test.js" },
-            { name: "Week 5: Self-Healing Rollback Verifier", file: "test/week5.test.js" },
-            { name: "Week 6: Automated Git Diff & PR Dispatch", file: "test/week6.test.js" },
-            { name: "Week 7: GitHub Composite Action Packaging", file: "test/week7.test.js" },
-            { name: "Week 8: VPAT 2.5 & IS 5568 Legal Certifier", file: "test/week8.test.js" }
+            { name: 'Week 1: Core Mathematical Engine', file: 'test/engine.test.js' },
+            { name: 'Week 1: System Integrity & Polarity', file: 'test/integrity.test.js' },
+            { name: 'Week 2: CDP AXTree & Shadow DOM', file: 'test/week2.test.js' },
+            { name: 'Week 3: Runtime-to-Source Mapping', file: 'test/week3.test.js' },
+            { name: 'Week 4: Babel AST Neural Transpiler', file: 'test/week4.test.js' },
+            { name: 'Week 5: Self-Healing Rollback Verifier', file: 'test/week5.test.js' },
+            { name: 'Week 6: Automated Git Diff & PR Dispatch', file: 'test/week6.test.js' },
+            { name: 'Week 7: GitHub Composite Action Packaging', file: 'test/week7.test.js' },
+            { name: 'Week 8: Enterprise VPAT 2.5 & IS 5568 Legal Certifier', file: 'test/week8.test.js' }
           ];
 
+          console.log('\n======================================================');
+          console.log('🛡️  AEGIS ENTERPRISE ARCHITECTURAL TEST RUNNER (WEEKS 1-8)');
+          console.log('======================================================\n');
+
+          const results = [];
           let allPassed = true;
-          const summaryResults = [];
-          const errorOutputs = [];
 
           for (const suite of suites) {
-            console.log("\n======================================================");
+            console.log(`======================================================`);
             console.log(`▶ Running: ${suite.name} (${suite.file})`);
-            console.log("======================================================");
+            console.log(`======================================================`);
+            const start = performance.now();
+            const res = spawnSync('node', ['--test', suite.file], {
+              encoding: 'utf8',
+              env: { ...process.env, FORCE_COLOR: '1' }
+            });
+            const duration = ((performance.now() - start) / 1000).toFixed(2);
+            const passed = res.status === 0;
+            if (!passed) allPassed = false;
 
-            const startTime = Date.now();
-            try {
-              const output = execSync(`node --test ${suite.file}`, {
-                encoding: 'utf8',
-                stdio: 'pipe',
-                timeout: 30000
-              });
-              const duration = ((Date.now() - startTime) / 1000).toFixed(2);
-              console.log(`✅ ${suite.name} PASSED in ${duration}s\n${output}`);
-              summaryResults.push({ ...suite, status: 'PASS', duration: `${duration}s` });
-            } catch (err) {
-              allPassed = false;
-              const duration = ((Date.now() - startTime) / 1000).toFixed(2);
-              const stdout = err.stdout || '';
-              const stderr = err.stderr || '';
-              console.error(`❌ ${suite.name} FAILED in ${duration}s (Exit code: ${err.status})`);
-              console.error(stdout);
-              console.error(stderr);
-              summaryResults.push({ ...suite, status: 'FAIL', duration: `${duration}s` });
-              errorOutputs.push({ ...suite, stdout, stderr });
+            results.push({ ...suite, passed, duration, output: res.stdout + '\n' + res.stderr });
+
+            if (passed) {
+              console.log(`✅ ${suite.name} PASSED in ${duration}s\n`);
+              console.log(res.stdout);
+            } else {
+              console.error(`❌ ${suite.name} FAILED in ${duration}s (Exit code: ${res.status})\n`);
+              console.error(res.stdout);
+              console.error(res.stderr);
             }
           }
 
+          // Generate Markdown Summary for GITHUB_STEP_SUMMARY
           if (process.env.GITHUB_STEP_SUMMARY) {
-            let md = `## 🛡️ Aegis Multi-Suite Enterprise Diagnostic Summary\n\n`;
-            md += `| Suite / Architecture | Target File | Status | Duration |\n`;
-            md += `| :--- | :--- | :--- | :--- |\n`;
-            for (const r of summaryResults) {
-              const icon = r.status === 'PASS' ? '✅ PASS' : '❌ FAIL';
-              md += `| **${r.name}** | \`${r.file}\` | ${icon} | ${r.duration} |\n`;
+            let summary = '# 🛡️ Aegis Multi-Suite Enterprise Diagnostic Summary\n\n';
+            summary += '| Suite / Architecture | Target File | Status | Duration |\n';
+            summary += '| :--- | :--- | :---: | :---: |\n';
+            for (const r of results) {
+              summary += `| **${r.name}** | \`${r.file}\` | ${r.passed ? '✅ PASS' : '❌ FAIL'} | ${r.duration}s |\n`;
             }
-            if (errorOutputs.length > 0) {
-              md += `\n### 🚨 Diagnostic Stack Traces\n\n`;
-              for (const e of errorOutputs) {
-                md += `#### ${e.name} (\`${e.file}\`)\n\`\`\`\n${e.stdout || e.stderr}\n\`\`\`\n`;
+            summary += '\n';
+
+            const failures = results.filter(r => !r.passed);
+            if (failures.length > 0) {
+              summary += '### 🚨 Diagnostic Stack Traces\n\n';
+              for (const f of failures) {
+                summary += `#### ${f.name} (\`${f.file}\`)\n\n\`\`\`\n${f.output.trim()}\n\`\`\`\n\n`;
               }
+            } else {
+              summary += '### 🌟 All 9 Enterprise Architectural Suites Passed Concurrently (Weeks 1-8 Full Stack Operational)\n';
             }
-            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
+
+            fs.writeFileSync(process.env.GITHUB_STEP_SUMMARY, summary, 'utf8');
           }
 
           if (!allPassed) {
+            console.error('\n🚨 One or more architectural test suites failed.');
             process.exit(1);
+          } else {
+            console.log('\n🌟 ALL 9 ARCHITECTURAL TEST SUITES PASSED CLEANLY (100% OPERATIONAL)');
           }
           EOF
