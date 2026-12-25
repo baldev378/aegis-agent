@@ -104,7 +104,7 @@ export function ActionCard() {
   it('PR Dispatcher: synthesizes line-level inline review comments', () => {
     const violations = [
       {
-        filePath: 'src/Sidebar.jsx',
+        filePath: 'src/Modal.tsx',
         line: 45,
         ruleId: 'HEADING_HIERARCHY_SKIP',
         description: 'Normalized <h4> to <h2> to maintain sequential document heading outline.',
@@ -115,7 +115,7 @@ export function ActionCard() {
     const comments = synthesizeReviewComments(violations);
 
     assert.strictEqual(comments.length, 1);
-    assert.strictEqual(comments[0].path, 'src/Sidebar.jsx');
+    assert.strictEqual(comments[0].path, 'src/Modal.tsx');
     assert.strictEqual(comments[0].line, 45);
     assert.strictEqual(comments[0].side, 'RIGHT');
     assert.ok(comments[0].body.includes('```suggestion'));
@@ -143,6 +143,9 @@ export function ActionCard() {
         ok: true,
         status: 200,
         statusText: 'OK',
+        headers: {
+          get: (header) => (header.toLowerCase() === 'content-type' ? 'application/json' : null)
+        },
         json: async () => res,
         text: async () => JSON.stringify(res)
       };
