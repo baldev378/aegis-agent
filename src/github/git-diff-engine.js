@@ -46,7 +46,10 @@ export class GitDiffEngine {
   }
 
   static createUnifiedDiff(originalContent = '', modifiedContent = '', filePath = 'component.jsx', contextLines = 3) {
-    if (originalContent === modifiedContent) {
+    const orig = String(originalContent || '').replace(/\r\n/g, '\n');
+    const mod = String(modifiedContent || '').replace(/\r\n/g, '\n');
+
+    if (orig === mod) {
       return {
         patch: '',
         hasChanges: false,
@@ -57,8 +60,8 @@ export class GitDiffEngine {
       };
     }
 
-    const linesA = originalContent.split(/\r?\n/);
-    const linesB = modifiedContent.split(/\r?\n/);
+    const linesA = orig.split('\n');
+    const linesB = mod.split('\n');
 
     const matrix = this.computeLCSMatrix(linesA, linesB);
     const edits = this.backtrackLCS(matrix, linesA, linesB, linesA.length, linesB.length);
@@ -100,7 +103,7 @@ export class GitDiffEngine {
       hunks.push(currentHunk);
     }
 
-    if (hunks.length === 0) {
+    if (hunks.length === 0 || (additions === 0 && deletions === 0)) {
       return {
         patch: '',
         hasChanges: false,
