@@ -21,7 +21,7 @@ export class PRDispatcher {
 
     const mods = fileModifications.length > 0 ? fileModifications : changes;
 
-    let md = `## 🛡️ Aegis Autonomous Accessibility Fixes\n\n`;
+    let md = `## 🛡️ AEGIS Autonomous Accessibility Remediation Summary\n\n`;
     md += `> **Automated AST Neural Remediation PR** | Target Standards: \`${standards.join(', ')}\`\n\n`;
 
     md += `### 📊 Remediation Summary\n\n`;
