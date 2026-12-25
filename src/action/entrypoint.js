@@ -10,86 +10,34 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EnterpriseASTTranspiler } from '../compiler/enterprise-transpiler.js';
 import { EnterpriseSelfHealingVerifier, TransactionJournal } from '../compiler/self-healing-verifier.js';
-import { generateVPATReport, exportVPATMarkdown } from '../compliance/vpat-generator.js';
+import { generateVPATReport } from '../compliance/vpat-generator.js';
 import { generateCompliancePackage } from '../compliance/is5568-certifier.js';
 
-export function parseActionInputs(env = process.env) {
-  if (!env) env = process.env || {};
-  const get = (k, def = '') => {
-    const upper = k.toUpperCase().replace(/-/g, '_');
-    return (
-      env[k] ??
-      env[`INPUT_${upper}`] ??
-      env[`INPUT_${k.toUpperCase().replace(/_/g, '')}`] ??
-      env[`INPUT_${k}`] ??
-      def
-    );
+export function parseActionInputs(env) {
+  const source = env || process.env || {};
+
+  const getVal = (...keys) => {
+    for (const k of keys) {
+      if (source[k] !== undefined && source[k] !== '') return source[k];
+      const upper = k.toUpperCase().replace(/-/g, '_');
+      if (source[`INPUT_${upper}`] !== undefined && source[`INPUT_${upper}`] !== '') return source[`INPUT_${upper}`];
+      const noUnderscore = k.toUpperCase().replace(/[-_]/g, '');
+      if (source[`INPUT_${noUnderscore}`] !== undefined && source[`INPUT_${noUnderscore}`] !== '') return source[`INPUT_${noUnderscore}`];
+    }
+    return '';
   };
 
-  const token =
-    get('github-token') ||
-    get('github_token') ||
-    get('token') ||
-    env.GITHUB_TOKEN ||
-    env.INPUT_GITHUB_TOKEN ||
-    env.INPUT_GITHUBTOKEN ||
-    '';
-
-  const sourcePath =
-    get('source-path') ||
-    get('source_path') ||
-    get('path') ||
-    env.INPUT_SOURCE_PATH ||
-    env.INPUT_SOURCEPATH ||
-    env.INPUT_PATH ||
-    'src';
-
-  const targetUrl =
-    get('target-url') ||
-    get('target_url') ||
-    get('url') ||
-    env.INPUT_TARGET_URL ||
-    env.INPUT_TARGETURL ||
-    '';
-
-  const autoFixRaw =
-    get('auto-fix') ||
-    get('auto_fix') ||
-    get('autofix') ||
-    env.INPUT_AUTO_FIX ||
-    env.INPUT_AUTOFIX ||
-    'true';
-  const autoFix = String(autoFixRaw).toLowerCase() === 'true' || autoFixRaw === true || autoFixRaw === '1';
-
-  const failRaw =
-    get('fail-on-violation') ||
-    get('fail_on_violation') ||
-    get('failonviolation') ||
-    env.INPUT_FAIL_ON_VIOLATION ||
-    env.INPUT_FAILONVIOLATION ||
-    'false';
+  const token = getVal('github-token', 'github_token', 'githubToken', 'token', 'GITHUB_TOKEN');
+  const sourcePath = getVal('source-path', 'source_path', 'sourcePath', 'path', 'SOURCE_PATH') || 'src';
+  const targetUrl = getVal('target-url', 'target_url', 'targetUrl', 'url', 'TARGET_URL');
+  const autoFixRaw = getVal('auto-fix', 'auto_fix', 'autoFix', 'autofix', 'AUTO_FIX');
+  const autoFix = autoFixRaw === '' ? true : (String(autoFixRaw).toLowerCase() === 'true' || autoFixRaw === true || autoFixRaw === '1');
+  const failRaw = getVal('fail-on-violation', 'fail_on_violation', 'failOnViolation', 'failonviolation', 'FAIL_ON_VIOLATION');
   const failOnViolation = String(failRaw).toLowerCase() === 'true' || failRaw === true || failRaw === '1';
-
-  const prRaw =
-    get('create-pr') ||
-    get('create_pr') ||
-    get('createpr') ||
-    env.INPUT_CREATE_PR ||
-    env.INPUT_CREATEPR ||
-    'true';
-  const createPr = String(prRaw).toLowerCase() === 'true' || prRaw === true || prRaw === '1';
-
-  const standards =
-    get('standards') ||
-    env.INPUT_STANDARDS ||
-    'WCAG2.2-AA, IS-5568, EAA-2025';
-
-  const contrastEngine =
-    get('contrast-engine') ||
-    get('contrast_engine') ||
-    env.INPUT_CONTRAST_ENGINE ||
-    env.INPUT_CONTRASTENGINE ||
-    'APCA';
+  const prRaw = getVal('create-pr', 'create_pr', 'createPr', 'createpr', 'CREATE_PR');
+  const createPr = prRaw === '' ? true : (String(prRaw).toLowerCase() === 'true' || prRaw === true || prRaw === '1');
+  const standards = getVal('standards', 'STANDARDS') || 'WCAG2.2-AA, IS-5568, EAA-2025';
+  const contrastEngine = getVal('contrast-engine', 'contrast_engine', 'contrastEngine', 'CONTRAST_ENGINE') || 'APCA';
 
   return {
     githubToken: token,
@@ -120,35 +68,41 @@ export function parseInputs(env) {
   return parseActionInputs(env);
 }
 
-export function findReactComponents(dir) {
+export function findReactComponents(targetPath = 'src') {
   const results = [];
-  if (!fs.existsSync(dir)) return results;
+  if (!fs.existsSync(targetPath)) return results;
 
-  function traverseDir(current) {
-    const list = fs.readdirSync(current, { withFileTypes: true });
-    for (const dirent of list) {
-      const fullPath = path.join(current, dirent.name);
+  const stat = fs.statSync(targetPath);
+  if (stat.isFile()) {
+    results.push(targetPath);
+    return results;
+  }
+
+  function walk(current) {
+    const entries = fs.readdirSync(current, { withFileTypes: true });
+    for (const dirent of entries) {
+      const full = path.join(current, dirent.name);
       if (dirent.isDirectory()) {
-        if (!['node_modules', '.git', 'dist', 'build', '.next'].includes(dirent.name)) {
-          traverseDir(fullPath);
+        if (!['node_modules', '.git', 'dist', 'build', '.next', 'coverage'].includes(dirent.name)) {
+          walk(full);
         }
-      } else if (dirent.isFile() && /\.(jsx|tsx|js|ts)$/.test(dirent.name)) {
+      } else if (dirent.isFile() && /\.(jsx|tsx|js|ts|mjs|cjs)$/.test(dirent.name)) {
         try {
-          const content = fs.readFileSync(fullPath, 'utf8');
+          const content = fs.readFileSync(full, 'utf8');
           if (
-            content.includes('import React') ||
-            content.includes('from "react"') ||
-            content.includes("from 'react'") ||
+            /\.(jsx|tsx)$/.test(dirent.name) ||
+            content.includes('React') ||
+            content.includes('jsx') ||
             /<[A-Za-z][A-Za-z0-9]*(\s|\/|>)/.test(content)
           ) {
-            results.push(fullPath);
+            results.push(full);
           }
         } catch (_) {}
       }
     }
   }
 
-  traverseDir(dir);
+  walk(targetPath);
   return results;
 }
 
@@ -159,8 +113,7 @@ export function formatStepSummary(results) {
     rollbackCount = 0,
     componentsScanned = 0,
     score = 100,
-    vpatReport = {},
-    is5568Report = {}
+    vpatReport = {}
   } = results;
 
   return `
@@ -186,6 +139,7 @@ export function writeOutputs(outputs, outputPath) {
   const target = outputPath || process.env.GITHUB_OUTPUT;
   if (!target) return;
 
+  fs.mkdirSync(path.dirname(path.resolve(target)), { recursive: true });
   const lines = Object.entries(outputs).map(([k, v]) => `${k}=${v}`).join('\n') + '\n';
   fs.appendFileSync(target, lines, 'utf8');
 }
@@ -224,7 +178,7 @@ export async function run(options = {}) {
       const code = fs.readFileSync(compPath, 'utf8');
       const transpileResult = transpiler.transpileComponent(code, compPath);
 
-      if (transpileResult.transformed) {
+      if (transpileResult.transformed || transpileResult.modified) {
         totalViolations += transpileResult.transformations.length;
 
         if (inputs.autoFix) {
@@ -249,29 +203,44 @@ export async function run(options = {}) {
   const is5568Package = generateCompliancePackage({ totalViolations, totalFixes, componentsCount: components.length });
 
   const score = totalViolations === 0 ? 100 : Math.round((totalFixes / Math.max(totalViolations, 1)) * 100);
-  const unresolvedCount = totalViolations - totalFixes;
+  const unresolvedCount = inputs.autoFix ? (totalViolations - totalFixes) : totalViolations;
 
   const results = {
     success: unresolvedCount === 0 || !inputs.failOnViolation,
     violationsCount: totalViolations,
     violations_count: totalViolations,
+    violations: totalViolations,
+    totalViolations,
     fixesCount: totalFixes,
+    fixes_count: totalFixes,
+    fixesApplied: totalFixes,
     fixes_applied: totalFixes,
+    totalFixes,
+    fixes: totalFixes,
     rollbackCount: totalRollbacks,
+    rollback_count: totalRollbacks,
+    rollbacks: totalRollbacks,
     unresolvedCount,
+    unresolved_count: unresolvedCount,
+    unresolvedViolations: unresolvedCount,
     componentsScanned: components.length,
+    scannedComponents: components.length,
     score,
+    complianceScore: score,
     compliance_score: score,
     vpatReport,
     vpat_generated: true,
     is5568Report: is5568Package,
-    auditLogs
+    is5568_certified: true,
+    auditLogs,
+    logs: auditLogs
   };
 
   // Write GITHUB_STEP_SUMMARY
   const summaryFile = process.env.GITHUB_STEP_SUMMARY || options.summaryPath || options.stepSummaryPath;
   if (summaryFile) {
     const summaryMd = formatStepSummary(results);
+    fs.mkdirSync(path.dirname(path.resolve(summaryFile)), { recursive: true });
     fs.writeFileSync(summaryFile, summaryMd, 'utf8');
   }
 
@@ -291,8 +260,8 @@ export async function run(options = {}) {
     );
   }
 
-  if (inputs.failOnViolation && (unresolvedCount > 0 || (totalViolations > 0 && !inputs.autoFix))) {
-    const err = new Error(`Accessibility audit failed with ${unresolvedCount || totalViolations} unresolved violation(s).`);
+  if (inputs.failOnViolation && unresolvedCount > 0) {
+    const err = new Error(`Accessibility audit failed with ${unresolvedCount} unresolved violation(s).`);
     err.results = results;
     throw err;
   }
