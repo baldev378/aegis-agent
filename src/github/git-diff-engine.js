@@ -55,7 +55,12 @@ export class GitDiffEngine {
         hasChanges: false,
         filePath,
         hunks: [],
-        stats: { additions: 0, deletions: 0, changes: 0 },
+        hunkCount: 0,
+        additions: 0,
+        deletions: 0,
+        changes: 0,
+        fileCount: 0,
+        stats: { additions: 0, deletions: 0, changes: 0, hunks: 0 },
         toString() { return ''; }
       };
     }
@@ -103,13 +108,20 @@ export class GitDiffEngine {
       hunks.push(currentHunk);
     }
 
-    if (hunks.length === 0 || (additions === 0 && deletions === 0)) {
+    const hasChanges = (additions > 0 || deletions > 0) && hunks.length > 0;
+
+    if (!hasChanges) {
       return {
         patch: '',
         hasChanges: false,
         filePath,
         hunks: [],
-        stats: { additions: 0, deletions: 0, changes: 0 },
+        hunkCount: 0,
+        additions: 0,
+        deletions: 0,
+        changes: 0,
+        fileCount: 0,
+        stats: { additions: 0, deletions: 0, changes: 0, hunks: 0 },
         toString() { return ''; }
       };
     }
@@ -151,7 +163,12 @@ export class GitDiffEngine {
       hasChanges: true,
       filePath,
       hunks,
-      stats: { additions, deletions, changes: additions + deletions },
+      hunkCount: hunks.length,
+      additions,
+      deletions,
+      changes: additions + deletions,
+      fileCount: 1,
+      stats: { additions, deletions, changes: additions + deletions, hunks: hunks.length },
       toString() { return trimmedPatch; }
     };
   }
@@ -173,18 +190,38 @@ export class GitDiffEngine {
 
     let totalAdditions = 0;
     let totalDeletions = 0;
+    let totalHunks = 0;
+    const allHunks = [];
 
     for (const r of fileResults) {
       totalAdditions += r.stats.additions;
       totalDeletions += r.stats.deletions;
+      totalHunks += r.stats.hunks || 0;
+      if (Array.isArray(r.hunks)) allHunks.push(...r.hunks);
     }
 
     return {
       patch: combinedPatch,
       hasChanges: activePatches.length > 0,
       fileCount: fileChanges.length,
+      totalFiles: fileChanges.length,
+      changedFiles: activePatches.length,
+      patchCount: activePatches.length,
       files: fileResults,
-      stats: { additions: totalAdditions, deletions: totalDeletions, changes: totalAdditions + totalDeletions },
+      patches: activePatches,
+      hunkCount: totalHunks,
+      hunks: allHunks,
+      additions: totalAdditions,
+      deletions: totalDeletions,
+      changes: totalAdditions + totalDeletions,
+      stats: {
+        additions: totalAdditions,
+        deletions: totalDeletions,
+        changes: totalAdditions + totalDeletions,
+        files: fileChanges.length,
+        fileCount: fileChanges.length,
+        changedFiles: activePatches.length
+      },
       toString() { return combinedPatch; }
     };
   }
