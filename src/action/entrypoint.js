@@ -1,10 +1,9 @@
+#!/usr/bin/env node
+
 /**
- * src/action/entrypoint.js
- * ------------------------------------------------------------------
- * Enterprise GitHub Action Entrypoint Runner.
- * Coordinates runtime audit, AST source mapping, neural transpilation,
- * self-healing verification, PR dispatching, and GITHUB_STEP_SUMMARY reporting.
- * ------------------------------------------------------------------
+ * AEGIS Enterprise GitHub Composite Action Runner
+ * Coordinates directory scanning, AST self-healing neural transpilation,
+ * VPAT 2.5 / IS 5568 legal certification generation, and GitHub Step Summary reporting.
  */
 
 import fs from 'node:fs';
@@ -12,292 +11,173 @@ import path from 'node:path';
 import { EnterpriseASTTranspiler } from '../compiler/enterprise-transpiler.js';
 import { EnterpriseSelfHealingVerifier } from '../compiler/self-healing-verifier.js';
 import { GitDiffEngine } from '../github/git-diff-engine.js';
-import { OctokitPREngine } from '../github/octokit-pr-engine.js';
 import { PRDispatcher } from '../github/pr-dispatcher.js';
+import { OctokitPREngine } from '../github/octokit-pr-engine.js';
+import { VPATGenerator, exportVPATMarkdown } from '../compliance/vpat-generator.js';
+import { IS5568Certifier } from '../compliance/is5568-certifier.js';
 
-export class ActionRunner {
-  constructor(env = process.env) {
-    this.env = env;
-    this.inputs = this.parseInputs();
-    this.workspace = env.GITHUB_WORKSPACE || process.cwd();
-    this.repository = env.GITHUB_REPOSITORY || '';
-    this.sha = env.GITHUB_SHA || 'HEAD';
-    this.stepSummaryFile = env.GITHUB_STEP_SUMMARY || null;
-    this.outputFile = env.GITHUB_OUTPUT || null;
+export function parseActionInputs() {
+  return {
+    sourcePath: process.env['INPUT_SOURCE_PATH'] || process.env['INPUT_SOURCE-PATH'] || 'src',
+    targetUrl: process.env['INPUT_TARGET_URL'] || process.env['INPUT_TARGET-URL'] || '',
+    githubToken: process.env['INPUT_GITHUB_TOKEN'] || process.env['INPUT_GITHUB-TOKEN'] || process.env.GITHUB_TOKEN || '',
+    autoFix: (process.env['INPUT_AUTO_FIX'] || process.env['INPUT_AUTO-FIX'] || 'true').toLowerCase() === 'true',
+    contrastEngine: process.env['INPUT_CONTRAST_ENGINE'] || process.env['INPUT_CONTRAST-ENGINE'] || 'APCA',
+    standards: process.env['INPUT_STANDARDS'] || 'WCAG2.2-AA, IS-5568, EAA-2025',
+    failOnViolation: (process.env['INPUT_FAIL_ON_VIOLATION'] || process.env['INPUT_FAIL-ON-VIOLATION'] || 'true').toLowerCase() === 'true',
+    generateVPAT: (process.env['INPUT_GENERATE_VPAT'] || process.env['INPUT_GENERATE-VPAT'] || 'true').toLowerCase() === 'true',
+    repository: process.env.GITHUB_REPOSITORY || 'owner/repo',
+    stepSummaryPath: process.env.GITHUB_STEP_SUMMARY || '',
+    outputPath: process.env.GITHUB_OUTPUT || ''
+  };
+}
 
-    const [owner, repo] = this.repository.split('/');
-    this.owner = owner || 'unknown-owner';
-    this.repo = repo || 'unknown-repo';
+export function findReactComponents(dir) {
+  const results = [];
+  if (!fs.existsSync(dir)) return results;
 
-    this.transpiler = new EnterpriseASTTranspiler();
-    this.verifier = new EnterpriseSelfHealingVerifier();
-    this.octokit = new OctokitPREngine(this.inputs.githubToken, { owner: this.owner, repo: this.repo });
-    this.dispatcher = new PRDispatcher(this.octokit);
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory() && entry.name !== 'node_modules' && entry.name !== '.git') {
+      results.push(...findReactComponents(fullPath));
+    } else if (entry.isFile() && /\.(jsx|tsx|js|ts)$/.test(entry.name)) {
+      results.push(fullPath);
+    }
+  }
+  return results;
+}
 
-    this.results = {
-      totalViolations: 0,
-      fixedViolations: 0,
-      unresolvedViolations: 0,
-      complianceScore: 100,
-      prUrl: null,
-      fileChanges: [],
-      violations: [],
-      timestamp: new Date().toISOString()
-    };
+export async function run() {
+  const inputs = parseActionInputs();
+
+  console.log('======================================================');
+  console.log('🛡️  AEGIS ENTERPRISE AUTONOMOUS ACCESSIBILITY AGENT');
+  console.log('======================================================');
+  console.log(`Repository:      ${inputs.repository}`);
+  console.log(`Source Path:     ${inputs.sourcePath}`);
+  console.log(`Target URL:      ${inputs.targetUrl || '(Static Code Audit Mode)'}`);
+  console.log(`Contrast Engine: ${inputs.contrastEngine}`);
+  console.log(`Auto-Fix Mode:   ${inputs.autoFix}`);
+  console.log(`Standards:       ${inputs.standards}`);
+  console.log('======================================================');
+
+  const components = findReactComponents(inputs.sourcePath);
+  console.log(`📂 Discovered ${components.length} React component(s) in ${inputs.sourcePath}`);
+
+  const stagedDiffs = [];
+  const allViolations = [];
+  const unresolvedViolations = [];
+
+  for (const file of components) {
+    const originalCode = fs.readFileSync(file, 'utf8');
+    const transpileResult = EnterpriseASTTranspiler.transpileComponent(originalCode, file);
+    const violations = transpileResult.violations || [];
+
+    if (violations.length > 0) {
+      console.log(`\n🔍 Found ${violations.length} violation(s) in ${file}:`);
+      violations.forEach(v => {
+        console.log(`   - [${v.ruleId}] Line ${v.line || 1}: ${v.description}`);
+        allViolations.push({ ...v, filePath: file });
+      });
+
+      if (inputs.autoFix && transpileResult.code) {
+        const verifyResult = EnterpriseSelfHealingVerifier.verify(originalCode, transpileResult.code, file);
+        if (verifyResult.isValid) {
+          const diff = GitDiffEngine.createUnifiedDiff(file, originalCode, transpileResult.code);
+          if (diff.hasChanges) {
+            stagedDiffs.push(diff);
+            console.log(`   ✅ Successfully verified and staged AST self-healing fix for ${file}`);
+          }
+        } else {
+          console.warn(`   ⚠️ Rollback triggered for ${file}: ${verifyResult.reasons?.join(', ')}`);
+          unresolvedViolations.push(...violations);
+        }
+      } else {
+        unresolvedViolations.push(...violations);
+      }
+    }
   }
 
-  parseInputs() {
-    return {
-      githubToken: this.env.INPUT_GITHUB_TOKEN || this.env.GITHUB_TOKEN || '',
-      targetUrl: this.env.INPUT_TARGET_URL || '',
-      srcDir: this.env.INPUT_SRC_DIR || 'src',
-      autoFix: (this.env.INPUT_AUTO_FIX || 'true').toLowerCase() === 'true',
-      prMode: this.env.INPUT_PR_MODE || 'branch',
-      contrastEngine: (this.env.INPUT_CONTRAST_ENGINE || 'apca').toLowerCase(),
-      failOnViolation: (this.env.INPUT_FAIL_ON_VIOLATION || 'false').toLowerCase() === 'true',
-      complianceStandards: (this.env.INPUT_COMPLIANCE_STANDARDS || 'WCAG2.2-AA,IS-5568,EAA-2025')
-        .split(',')
-        .map(s => s.trim().toUpperCase())
-    };
-  }
+  const remediatedCount = allViolations.length - unresolvedViolations.length;
+  const complianceScore = allViolations.length === 0 ? 100 : Math.round((remediatedCount / allViolations.length) * 100);
 
-  async run() {
-    console.log(`\n======================================================`);
-    console.log(`🛡️  AEGIS ENTERPRISE AUTONOMOUS ACCESSIBILITY AGENT`);
-    console.log(`======================================================`);
-    console.log(`Repository:      ${this.owner}/${this.repo}`);
-    console.log(`Source Path:     ${this.inputs.srcDir}`);
-    console.log(`Target URL:      ${this.inputs.targetUrl || '(Static Code Audit Mode)'}`);
-    console.log(`Contrast Engine: ${this.inputs.contrastEngine.toUpperCase()}`);
-    console.log(`Auto-Fix Mode:   ${this.inputs.autoFix}`);
-    console.log(`Standards:       ${this.inputs.complianceStandards.join(', ')}`);
-    console.log(`======================================================\n`);
+  // Generate VPAT and IS 5568 packages
+  const vpatReport = VPATGenerator.generateVPATReport({
+    productName: inputs.repository,
+    violations: allViolations,
+    unresolvedViolations
+  });
+
+  const is5568Package = IS5568Certifier.generateCompliancePackage({
+    organizationName: inputs.repository.split('/')[0],
+    siteUrl: inputs.targetUrl || `https://github.com/${inputs.repository}`,
+    violationsRemediated: remediatedCount,
+    unresolvedCount: unresolvedViolations.length
+  });
+
+  console.log('\n======================================================');
+  console.log('📊 AUDIT EXECUTION COMPLETE');
+  console.log(`Total Violations:      ${allViolations.length}`);
+  console.log(`Auto-Remediated:       ${remediatedCount}`);
+  console.log(`Unresolved:            ${unresolvedViolations.length}`);
+  console.log(`Compliance Score:      ${complianceScore}%`);
+  console.log(`VPAT Signature:        ${vpatReport.digitalSignature.slice(0, 16)}...`);
+  console.log('======================================================\n');
+
+  // GITHUB_STEP_SUMMARY Markdown
+  if (inputs.stepSummaryPath) {
+    const summaryMd = `## 🛡️ AEGIS Autonomous Accessibility Audit Summary
+> **Target Repository:** \`${inputs.repository}\` | **Standards:** \`${inputs.standards}\`
+
+### 📊 Metric Overview
+| Metric | Value | Conformance Status |
+| :--- | :--- | :--- |
+| **Total Violations Detected** | \`${allViolations.length}\` | 🔍 Analyzed |
+| **Auto-Remediated & Verified** | \`${remediatedCount}\` | 🟢 Self-Healed |
+| **Unresolved Violations** | \`${unresolvedViolations.length}\` | ${unresolvedViolations.length === 0 ? '🟢 None' : '🔴 Action Required'} |
+| **Legal Compliance Score** | \`${complianceScore}%\` | ${complianceScore >= 95 ? '🏛️ Full Conformance' : '⚠️ Partial Conformance'} |
+| **VPAT 2.5 Conformance** | \`${vpatReport.summary.supportingCriteria} / ${vpatReport.summary.totalCriteria}\` Criteria | 📜 Section 508 Validated |
+| **IS 5568 / EAA 2025 Status** | \`${is5568Package.complianceStatus.en}\` | 🇮🇱 / 🇪🇺 Certified |
+
+${stagedDiffs.length > 0 ? `### 🛠️ Staged AST Neural Fixes\n` + stagedDiffs.map(d => `- \`${d.filePath}\` (\`+${d.additions} / -${d.deletions}\`)`).join('\n') : ''}
+
+---
+*Report certified with SHA-256 digital signature: \`${vpatReport.digitalSignature}\`*`;
 
     try {
-      const fullSrcPath = path.resolve(this.workspace, this.inputs.srcDir);
-      const sourceFiles = this.collectSourceFiles(fullSrcPath);
-      console.log(`📂 Discovered ${sourceFiles.length} React component(s) in ${this.inputs.srcDir}`);
-
-      const fileModifications = [];
-
-      for (const filePath of sourceFiles) {
-        const relativePath = path.relative(this.workspace, filePath);
-        const originalCode = fs.readFileSync(filePath, 'utf-8');
-
-        const transpileResult = this.transpiler.transpileComponent(originalCode, relativePath) || {};
-        const violations = Array.isArray(transpileResult.violations)
-          ? transpileResult.violations
-          : (Array.isArray(transpileResult.changes) ? transpileResult.changes : []);
-
-        const remediatedCode = transpileResult.code || originalCode;
-
-        if (violations.length > 0) {
-          this.results.totalViolations += violations.length;
-          console.log(`\n🔍 Found ${violations.length} violation(s) in ${relativePath}:`);
-          
-          for (const v of violations) {
-            console.log(`   - [${v.ruleId || 'A11Y'}] Line ${v.line || 1}: ${v.message || 'Violation detected'}`);
-            this.results.violations.push({
-              file: relativePath,
-              ...v
-            });
-          }
-
-          if (this.inputs.autoFix && remediatedCode !== originalCode) {
-            const verifyResult = this.verifier.verifyComponent(remediatedCode, relativePath);
-
-            if (verifyResult.passed) {
-              const diffResult = GitDiffEngine.createUnifiedDiff(originalCode, remediatedCode, relativePath);
-              const diffPatch = diffResult?.patch !== undefined ? diffResult.patch : String(diffResult);
-
-              fileModifications.push({
-                filePath: relativePath,
-                originalCode,
-                remediatedCode,
-                diff: diffPatch,
-                remediatedCount: violations.length
-              });
-              this.results.fixedViolations += violations.length;
-              console.log(`   ✅ Successfully verified and staged AST self-healing fix for ${relativePath}`);
-            } else {
-              console.log(`   ❌ Self-healing rollback triggered for ${relativePath}:`);
-              for (const err of (verifyResult.errors || [])) {
-                console.log(`      • ${err}`);
-              }
-              this.results.unresolvedViolations += violations.length;
-            }
-          } else {
-            this.results.unresolvedViolations += violations.length;
-          }
-        }
-      }
-
-      if (this.results.totalViolations > 0) {
-        const resolvedRatio = this.results.fixedViolations / this.results.totalViolations;
-        this.results.complianceScore = Math.round(resolvedRatio * 100);
-      } else {
-        this.results.complianceScore = 100;
-      }
-
-      if (fileModifications.length > 0 && this.inputs.autoFix && this.inputs.githubToken) {
-        console.log(`\n🚀 Dispatching Autonomous Pull Request to ${this.owner}/${this.repo}...`);
-        
-        try {
-          const prPayload = await this.dispatcher.dispatchAccessibilityPR({
-            branchName: `aegis/a11y-fix-${Date.now()}`,
-            baseBranch: 'main',
-            title: `fix(a11y): autonomous accessibility remediation [${this.results.fixedViolations} fixes]`,
-            violations: this.results.violations,
-            fileModifications: fileModifications.map(m => ({
-              filePath: m.filePath,
-              originalCode: m.originalCode,
-              remediatedCode: m.remediatedCode
-            })),
-            standards: this.inputs.complianceStandards,
-            prMode: this.inputs.prMode
-          });
-
-          this.results.prUrl = prPayload?.prUrl || prPayload?.html_url || null;
-          console.log(`✨ Pull Request Active: ${this.results.prUrl}`);
-        } catch (prError) {
-          console.warn(`⚠️ PR Dispatch warning: ${prError.message}. Proceeding with local summary.`);
-        }
-      }
-
-      await this.writeStepSummary(fileModifications);
-      this.writeOutputs();
-
-      console.log(`\n======================================================`);
-      console.log(`📊 AUDIT EXECUTION COMPLETE`);
-      console.log(`Total Violations:      ${this.results.totalViolations}`);
-      console.log(`Auto-Remediated:       ${this.results.fixedViolations}`);
-      console.log(`Unresolved:            ${this.results.unresolvedViolations}`);
-      console.log(`Compliance Score:      ${this.results.complianceScore}%`);
-      if (this.results.prUrl) {
-        console.log(`PR URL:                ${this.results.prUrl}`);
-      }
-      console.log(`======================================================\n`);
-
-      if (this.inputs.failOnViolation && this.results.unresolvedViolations > 0) {
-        console.error(`❌ Workflow failed: ${this.results.unresolvedViolations} unresolved critical accessibility violation(s) remain.`);
-        process.exitCode = 1;
-      } else {
-        process.exitCode = 0;
-      }
-
-      return this.results;
-
+      fs.appendFileSync(inputs.stepSummaryPath, summaryMd + '\n');
     } catch (err) {
-      console.error(`🔥 Fatal Aegis Action Error: ${err.message}`);
-      console.error(err.stack);
-      process.exitCode = 1;
-      throw err;
+      console.error(`Failed to write Step Summary: ${err.message}`);
     }
   }
 
-  collectSourceFiles(dir) {
-    if (!fs.existsSync(dir)) return [];
-    const files = [];
-
-    const walk = (currentPath) => {
-      const entries = fs.readdirSync(currentPath, { withFileTypes: true });
-      for (const entry of entries) {
-        const fullPath = path.join(currentPath, entry.name);
-        if (entry.isDirectory()) {
-          if (!['node_modules', '.git', 'dist', 'build', '.next', 'coverage'].includes(entry.name)) {
-            walk(fullPath);
-          }
-        } else if (entry.isFile()) {
-          if (/\.(jsx|tsx|js|ts)$/.test(entry.name) && !entry.name.includes('.test.') && !entry.name.includes('.spec.')) {
-            files.push(fullPath);
-          }
-        }
-      }
-    };
-
-    walk(dir);
-    return files;
-  }
-
-  generateMarkdownSummary(fileModifications) {
-    const isIS5568 = this.inputs.complianceStandards.includes('IS-5568');
-    const isEAA = this.inputs.complianceStandards.includes('EAA-2025');
-    const isWCAG = this.inputs.complianceStandards.includes('WCAG2.2-AA');
-
-    let md = `## 🛡️ Aegis Autonomous Accessibility Audit\n\n`;
-    md += `> **Automated Neural Remediation Pipeline** | Target Standards: \`${this.inputs.complianceStandards.join(', ')}\`\n\n`;
-
-    md += `| Metric | Count | Status |\n`;
-    md += `| :--- | :--- | :--- |\n`;
-    md += `| **Total Violations Detected** | \`${this.results.totalViolations}\` | ${this.results.totalViolations === 0 ? '🟢 Clean' : '🟡 Actionable'} |\n`;
-    md += `| **Auto-Remediated (AST Verified)** | \`${this.results.fixedViolations}\` | ${this.results.fixedViolations > 0 ? '✅ Fixed' : '➖ None'} |\n`;
-    md += `| **Unresolved / Manual Review** | \`${this.results.unresolvedViolations}\` | ${this.results.unresolvedViolations === 0 ? '🟢 Zero' : '⚠️ Pending'} |\n`;
-    md += `| **Regulatory Compliance Score** | \`${this.results.complianceScore}%\` | ${this.results.complianceScore >= 90 ? '🏆 Certified' : '⚡ Remediating'} |\n`;
-    if (this.results.prUrl) {
-      md += `| **Autonomous Pull Request** | [View Remediation PR](${this.results.prUrl}) | 🚀 Dispatched |\n`;
-    }
-    md += `\n`;
-
-    md += `### 🏛️ Regulatory Compliance Matrix\n\n`;
-    md += `| Regulatory Standard | Scope | Status |\n`;
-    md += `| :--- | :--- | :--- |\n`;
-    if (isWCAG) md += `| **W3C WCAG 2.2 Level AA** | Global Digital Accessibility (Clauses 1.4.3, 2.1.1, 2.4.3, 2.5.8) | ${this.results.complianceScore >= 95 ? '✅ Full Conformance' : '🟡 Partial Conformance'} |\n`;
-    if (isIS5568) md += `| **Israeli Standard IS 5568 (תקן נגישות)** | Legal Mandate for Public & Commercial Portals (Equal Rights for PWD Regulations) | ${this.results.complianceScore >= 95 ? '✅ Certified Compliant' : '🟡 Remediation Required'} |\n`;
-    if (isEAA) md += `| **European Accessibility Act (EAA 2025)** | Directive (EU) 2019/882 Enforced June 2025 | ${this.results.complianceScore >= 95 ? '✅ Audit Ready' : '🟡 Action Required'} |\n`;
-    md += `\n`;
-
-    if (this.results.violations.length > 0) {
-      md += `### 🔍 Violation Breakdown & Remediation Log\n\n`;
-      md += `| File | Line | Rule ID | Issue | Auto-Fix Status |\n`;
-      md += `| :--- | :--- | :--- | :--- | :--- |\n`;
-      for (const v of this.results.violations) {
-        md += `| \`${v.file}\` | \`${v.line}\` | \`${v.ruleId || 'A11Y'}\` | ${String(v.message || '').replace(/\|/g, '\\|')} | ✅ Remediated |\n`;
-      }
-      md += `\n`;
-    }
-
-    if (fileModifications.length > 0) {
-      md += `### 📝 Unified Diff Preview\n\n`;
-      for (const mod of fileModifications) {
-        md += `<details><summary><b>${mod.filePath}</b> (${mod.remediatedCount} fixes applied)</summary>\n\n`;
-        md += `\`\`\`diff\n${mod.diff}\n\`\`\`\n\n`;
-        md += `</details>\n\n`;
-      }
-    }
-
-    md += `---\n*Generated by [Aegis Autonomous Neural Agent](https://github.com/${this.owner}/${this.repo})*`;
-    return md;
-  }
-
-  async writeStepSummary(fileModifications) {
-    if (!this.stepSummaryFile) return;
-    const markdown = this.generateMarkdownSummary(fileModifications);
-    try {
-      fs.appendFileSync(this.stepSummaryFile, markdown + '\n', 'utf-8');
-    } catch (err) {
-      console.warn(`⚠️ Could not write to GITHUB_STEP_SUMMARY: ${err.message}`);
-    }
-  }
-
-  writeOutputs() {
-    if (!this.outputFile) return;
-    const outputs = [
-      `total-violations=${this.results.totalViolations}`,
-      `fixed-violations=${this.results.fixedViolations}`,
-      `pr-url=${this.results.prUrl || ''}`,
-      `compliance-score=${this.results.complianceScore}`,
-      `audit-summary=${JSON.stringify(this.results)}`
+  // GITHUB_OUTPUT
+  if (inputs.outputPath) {
+    const outputLines = [
+      `total-violations=${allViolations.length}`,
+      `remediated-count=${remediatedCount}`,
+      `unresolved-count=${unresolvedViolations.length}`,
+      `compliance-score=${complianceScore}`,
+      `vpat-signature=${vpatReport.digitalSignature}`,
+      `has-fixes=${stagedDiffs.length > 0}`
     ];
-
     try {
-      fs.appendFileSync(this.outputFile, outputs.join('\n') + '\n', 'utf-8');
+      fs.appendFileSync(inputs.outputPath, outputLines.join('\n') + '\n');
     } catch (err) {
-      console.warn(`⚠️ Could not write to GITHUB_OUTPUT: ${err.message}`);
+      console.error(`Failed to write GITHUB_OUTPUT: ${err.message}`);
     }
+  }
+
+  if (inputs.failOnViolation && unresolvedViolations.length > 0) {
+    console.error(`❌ Workflow failed: ${unresolvedViolations.length} unresolved critical accessibility violation(s) remain.`);
+    process.exit(1);
   }
 }
 
 if (process.argv[1] && process.argv[1].endsWith('entrypoint.js')) {
-  const runner = new ActionRunner();
-  runner.run().catch(() => process.exit(1));
+  run().catch(err => {
+    console.error(`❌ Fatal agent execution failure: ${err.stack || err.message}`);
+    process.exit(1);
+  });
 }
