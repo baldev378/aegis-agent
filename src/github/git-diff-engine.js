@@ -1,186 +1,153 @@
 /**
- * AEGIS Autonomous Accessibility Neural Compiler
- * Module: Git Diff Engine (Unified Diff & Patch Generator)
+ * src/github/git-diff-engine.js
+ * ------------------------------------------------------------------
+ * Enterprise Unified Git Diff & Patch Generation Engine.
+ * Computes Myers / LCS diff matrix, hunk headers, and edit scripts.
+ * ------------------------------------------------------------------
  */
 
-function computeLCSMatrix(oldLines, newLines) {
-  const m = oldLines.length;
-  const n = newLines.length;
-  const matrix = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+export class GitDiffEngine {
+  /**
+   * Computes the Longest Common Subsequence (LCS) matrix between two token arrays.
+   */
+  static computeLCSMatrix(tokensA, tokensB) {
+    const m = tokensA.length;
+    const n = tokensB.length;
+    const matrix = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
 
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
-      if (oldLines[i - 1] === newLines[j - 1]) {
-        matrix[i][j] = matrix[i - 1][j - 1] + 1;
-      } else {
-        matrix[i][j] = Math.max(matrix[i - 1][j], matrix[i][j - 1]);
+    for (let i = 1; i <= m; i++) {
+      for (let j = 1; j <= n; j++) {
+        if (tokensA[i - 1] === tokensB[j - 1]) {
+          matrix[i][j] = matrix[i - 1][j - 1] + 1;
+        } else {
+          matrix[i][j] = Math.max(matrix[i - 1][j], matrix[i][j - 1]);
+        }
       }
     }
+    return matrix;
   }
 
-  return matrix;
-}
+  /**
+   * Backtracks through LCS matrix to extract linear edit operations.
+   */
+  static backtrackLCS(matrix, tokensA, tokensB, i, j) {
+    const edits = [];
+    let currI = i;
+    let currJ = j;
 
-function generateEditScript(matrix, oldLines, newLines) {
-  let i = oldLines.length;
-  let j = newLines.length;
-  const script = [];
-
-  while (i > 0 || j > 0) {
-    if (i > 0 && j > 0 && oldLines[i - 1] === newLines[j - 1]) {
-      script.unshift({ type: 'keep', line: oldLines[i - 1], oldIdx: i, newIdx: j });
-      i--;
-      j--;
-    } else if (j > 0 && (i === 0 || matrix[i][j - 1] >= matrix[i - 1][j])) {
-      script.unshift({ type: 'add', line: newLines[j - 1], oldIdx: i, newIdx: j });
-      j--;
-    } else if (i > 0 && (j === 0 || matrix[i][j - 1] < matrix[i - 1][j])) {
-      script.unshift({ type: 'del', line: oldLines[i - 1], oldIdx: i, newIdx: j });
-      i--;
+    while (currI > 0 || currJ > 0) {
+      if (currI > 0 && currJ > 0 && tokensA[currI - 1] === tokensB[currJ - 1]) {
+        edits.unshift({ type: 'equal', value: tokensA[currI - 1], oldIndex: currI, newIndex: currJ });
+        currI--;
+        currJ--;
+      } else if (currJ > 0 && (currI === 0 || matrix[currI][currJ - 1] >= matrix[currI - 1][currJ])) {
+        edits.unshift({ type: 'add', value: tokensB[currJ - 1], oldIndex: currI, newIndex: currJ });
+        currJ--;
+      } else if (currI > 0 && (currJ === 0 || matrix[currI][currJ - 1] < matrix[currI - 1][currJ])) {
+        edits.unshift({ type: 'remove', value: tokensA[currI - 1], oldIndex: currI, newIndex: currJ });
+        currI--;
+      }
     }
+    return edits;
   }
 
-  return script;
-}
-
-function buildHunks(script, contextLines = 3) {
-  const hunks = [];
-  const changes = [];
-
-  script.forEach((item, idx) => {
-    if (item.type !== 'keep') changes.push(idx);
-  });
-
-  if (changes.length === 0) return hunks;
-
-  const clusters = [];
-  let currentCluster = [changes[0]];
-
-  for (let k = 1; k < changes.length; k++) {
-    const prev = changes[k - 1];
-    const curr = changes[k];
-    if (curr - prev <= contextLines * 2) {
-      currentCluster.push(curr);
-    } else {
-      clusters.push(currentCluster);
-      currentCluster = [curr];
+  /**
+   * Generates a standard Unified Diff (POSIX patch) format with hunks.
+   */
+  static generateUnifiedDiff(originalContent = '', modifiedContent = '', filePath = 'component.jsx', contextLines = 3) {
+    if (originalContent === modifiedContent) {
+      return '';
     }
-  }
-  clusters.push(currentCluster);
 
-  for (const cluster of clusters) {
-    const firstChange = cluster[0];
-    const lastChange = cluster[cluster.length - 1];
+    const linesA = originalContent.split(/\r?\n/);
+    const linesB = modifiedContent.split(/\r?\n/);
 
-    const startIdx = Math.max(0, firstChange - contextLines);
-    const endIdx = Math.min(script.length - 1, lastChange + contextLines);
+    const matrix = this.computeLCSMatrix(linesA, linesB);
+    const edits = this.backtrackLCS(matrix, linesA, linesB, linesA.length, linesB.length);
 
-    const hunkSlice = script.slice(startIdx, endIdx + 1);
+    // Group edits into hunks based on context lines
+    const hunks = [];
+    let currentHunk = null;
 
-    let oldStart = 1;
-    let newStart = 1;
-    let oldLineCount = 0;
-    let newLineCount = 0;
-    const formattedLines = [];
+    for (let idx = 0; idx < edits.length; idx++) {
+      const edit = edits[idx];
+      const isChange = edit.type !== 'equal';
 
-    const firstItem = hunkSlice[0];
-    if (firstItem.oldIdx > 0) oldStart = firstItem.oldIdx;
-    if (firstItem.newIdx > 0) newStart = firstItem.newIdx;
-
-    for (const item of hunkSlice) {
-      if (item.type === 'keep') {
-        formattedLines.push(` ${item.line}`);
-        oldLineCount++;
-        newLineCount++;
-      } else if (item.type === 'del') {
-        formattedLines.push(`-${item.line}`);
-        oldLineCount++;
-      } else if (item.type === 'add') {
-        formattedLines.push(`+${item.line}`);
-        newLineCount++;
+      if (isChange) {
+        if (!currentHunk) {
+          const startContext = Math.max(0, idx - contextLines);
+          currentHunk = {
+            edits: edits.slice(startContext, idx),
+            oldStart: edits[startContext]?.oldIndex || 1,
+            newStart: edits[startContext]?.newIndex || 1,
+            lastChangeIndex: idx
+          };
+        }
+        currentHunk.edits.push(edit);
+        currentHunk.lastChangeIndex = currentHunk.edits.length - 1;
+      } else if (currentHunk) {
+        currentHunk.edits.push(edit);
+        if (currentHunk.edits.length - 1 - currentHunk.lastChangeIndex >= contextLines) {
+          hunks.push(currentHunk);
+          currentHunk = null;
+        }
       }
     }
 
-    hunks.push({
-      oldStart,
-      oldLines: oldLineCount,
-      newStart,
-      newLines: newLineCount,
-      lines: formattedLines,
-    });
-  }
-
-  return hunks;
-}
-
-export function createUnifiedDiff(filePath, oldContent, newContent) {
-  const normOld = (oldContent || '').replace(/\r\n/g, '\n');
-  const normNew = (newContent || '').replace(/\r\n/g, '\n');
-
-  if (normOld === normNew) {
-    return { patch: '', additions: 0, deletions: 0, hasChanges: false };
-  }
-
-  const oldLines = normOld.split('\n');
-  const newLines = normNew.split('\n');
-
-  const matrix = computeLCSMatrix(oldLines, newLines);
-  const script = generateEditScript(matrix, oldLines, newLines);
-  const hunks = buildHunks(script, 3);
-
-  let additions = 0;
-  let deletions = 0;
-
-  script.forEach(item => {
-    if (item.type === 'add') additions++;
-    if (item.type === 'del') deletions++;
-  });
-
-  const header = [
-    `--- a/${filePath}`,
-    `+++ b/${filePath}`,
-  ];
-
-  const hunkStrings = hunks.map(hunk => {
-    const hunkHeader = `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`;
-    return [hunkHeader, ...hunk.lines].join('\n');
-  });
-
-  const patch = [...header, ...hunkStrings].join('\n') + '\n';
-
-  return {
-    patch,
-    additions,
-    deletions,
-    hasChanges: true,
-  };
-}
-
-export function createMultiFilePatch(files) {
-  const fileSummaries = [];
-  const patchSegments = [];
-  let totalAdditions = 0;
-  let totalDeletions = 0;
-
-  for (const file of files) {
-    const diff = createUnifiedDiff(file.filePath, file.oldContent, file.newContent);
-    if (diff.hasChanges) {
-      patchSegments.push(diff.patch);
-      totalAdditions += diff.additions;
-      totalDeletions += diff.deletions;
-      fileSummaries.push({
-        filePath: file.filePath,
-        additions: diff.additions,
-        deletions: diff.deletions,
-      });
+    if (currentHunk) {
+      hunks.push(currentHunk);
     }
+
+    if (hunks.length === 0) {
+      return '';
+    }
+
+    let diff = `--- a/${filePath}\n+++ b/${filePath}\n`;
+
+    for (const hunk of hunks) {
+      let oldCount = 0;
+      let newCount = 0;
+
+      for (const e of hunk.edits) {
+        if (e.type === 'equal') {
+          oldCount++;
+          newCount++;
+        } else if (e.type === 'remove') {
+          oldCount++;
+        } else if (e.type === 'add') {
+          newCount++;
+        }
+      }
+
+      diff += `@@ -${hunk.oldStart},${oldCount} +${hunk.newStart},${newCount} @@\n`;
+
+      for (const e of hunk.edits) {
+        if (e.type === 'equal') {
+          diff += ` ${e.value}\n`;
+        } else if (e.type === 'remove') {
+          diff += `-${e.value}\n`;
+        } else if (e.type === 'add') {
+          diff += `+${e.value}\n`;
+        }
+      }
+    }
+
+    return diff.trimEnd();
   }
 
-  return {
-    fullPatch: patchSegments.join('\n'),
-    totalAdditions,
-    totalDeletions,
-    filesChanged: fileSummaries.length,
-    fileSummaries,
-  };
+  /**
+   * Generates a multi-file unified patch.
+   */
+  static generateMultiFilePatch(fileChanges = []) {
+    return fileChanges
+      .map(change => this.generateUnifiedDiff(change.original, change.modified, change.filePath))
+      .filter(Boolean)
+      .join('\n\n');
+  }
 }
+
+// Standalone function exports for backward compatibility
+export const generateUnifiedDiff = GitDiffEngine.generateUnifiedDiff.bind(GitDiffEngine);
+export const generateMultiFilePatch = GitDiffEngine.generateMultiFilePatch.bind(GitDiffEngine);
+
+export default GitDiffEngine;
