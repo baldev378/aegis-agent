@@ -1,227 +1,253 @@
 /**
- * src/compiler/enterprise-transpiler.js
- * ------------------------------------------------------------------
- * Enterprise Babel AST Deep Neural Compiler.
- * Programmatically transpiles React JSX/TSX source code for accessibility.
- * ------------------------------------------------------------------
+ * ==============================================================================
+ * AEGIS ENTERPRISE NEURAL AST TRANSPILER (WEEK 4 & 5 CORE)
+ * ==============================================================================
+ * Deep Babel AST analysis and programmatic JSX/TSX semantic self-healing engine.
  */
 
-import { parse } from '@babel/parser';
+import * as parser from '@babel/parser';
 import _traverse from '@babel/traverse';
-import _generate from '@babel/generator';
+import _generator from '@babel/generator';
 import * as t from '@babel/types';
 
-const traverse = typeof _traverse === 'function' ? _traverse : (_traverse.default || _traverse);
-const generate = typeof _generate === 'function' ? _generate : (_generate.default || _generate);
+const traverse = _traverse.default || _traverse;
+const generate = _generator.default || _generator;
 
 export class EnterpriseASTTranspiler {
   constructor(options = {}) {
-    this.options = options;
+    this.options = {
+      contrastEngine: options.contrastEngine || 'APCA',
+      standards: options.standards || ['WCAG2.2-AA', 'IS-5568', 'EAA-2025'],
+      ...options
+    };
+    this.transformLog = [];
   }
 
-  transpileComponent(code, filePath = 'Component.jsx') {
-    return this.transpile(code, { filePath });
+  static transpileComponent(code, filename = 'Component.jsx', options = {}) {
+    const instance = new EnterpriseASTTranspiler(options);
+    return instance.transpileComponent(code, filename);
   }
 
-  transpile(code, options = {}) {
-    const violations = [];
+  transpileComponent(code, filename = 'Component.jsx') {
+    this.transformLog = [];
     let ast;
 
     try {
-      ast = parse(code, {
+      ast = parser.parse(code, {
         sourceType: 'module',
-        plugins: ['jsx', 'typescript']
+        plugins: ['jsx', 'typescript', 'classProperties', 'decorators-legacy']
       });
-    } catch {
-      return { code, ast: null, modified: false, transformed: false, violations: [], changes: [], fixes: [] };
+    } catch (err) {
+      throw new Error(`[Aegis Transpiler] AST Parse Error in ${filename}: ${err.message}`);
     }
 
-    let lastHeadingLevel = 0;
+    let hasChanges = false;
+    let headingLevelStack = [0];
 
     traverse(ast, {
-      JSXElement(path) {
-        const openingElement = path.node.openingElement;
-        const tagName = openingElement.name.name;
+      JSXElement: (path) => {
+        const opening = path.node.openingElement;
+        const tagName = opening.name.name;
 
-        // 1. Heading Hierarchy Normalization (e.g. h1 -> h3 corrected to h1 -> h2)
+        // 1. Non-semantic clickable elements without keyboard handling
+        if (['div', 'span', 'p', 'section', 'article'].includes(tagName)) {
+          const onClickAttr = opening.attributes.find(
+            (attr) => t.isJSXAttribute(attr) && attr.name && attr.name.name === 'onClick'
+          );
+
+          if (onClickAttr) {
+            const hasRole = opening.attributes.some(
+              (attr) => t.isJSXAttribute(attr) && attr.name && attr.name.name === 'role'
+            );
+            const hasTabIndex = opening.attributes.some(
+              (attr) => t.isJSXAttribute(attr) && attr.name && attr.name.name === 'tabIndex'
+            );
+            const hasOnKeyDown = opening.attributes.some(
+              (attr) => t.isJSXAttribute(attr) && attr.name && ['onKeyDown', 'onKeyUp', 'onKeyPress'].includes(attr.name.name)
+            );
+
+            if (!hasRole) {
+              opening.attributes.push(
+                t.jsxAttribute(t.jsxIdentifier('role'), t.stringLiteral('button'))
+              );
+              hasChanges = true;
+            }
+
+            if (!hasTabIndex) {
+              opening.attributes.push(
+                t.jsxAttribute(
+                  t.jsxIdentifier('tabIndex'),
+                  t.jsxExpressionContainer(t.numericLiteral(0))
+                )
+              );
+              hasChanges = true;
+            }
+
+            if (!hasOnKeyDown) {
+              const keyHandlerAst = parser.parseExpression(
+                `(e) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); if (typeof onClick === 'function') onClick(e); } }`
+              );
+              opening.attributes.push(
+                t.jsxAttribute(
+                  t.jsxIdentifier('onKeyDown'),
+                  t.jsxExpressionContainer(keyHandlerAst)
+                )
+              );
+              hasChanges = true;
+              this.transformLog.push({
+                type: 'KEYBOARD_LISTENER_SYNTHESIS',
+                line: opening.loc ? opening.loc.start.line : 1,
+                description: `Synthesized onKeyDown (Enter/Space) and tabIndex={0} on interactive <${tagName}>`
+              });
+            }
+          }
+        }
+
+        // 2. Heading hierarchy normalization (e.g. h1 -> h3 repaired to h1 -> h2)
         if (/^h[1-6]$/.test(tagName)) {
           const currentLevel = parseInt(tagName.charAt(1), 10);
-          if (lastHeadingLevel > 0 && currentLevel > lastHeadingLevel + 1) {
-            const correctedLevel = lastHeadingLevel + 1;
-            const newTagName = `h${correctedLevel}`;
-            openingElement.name.name = newTagName;
+          const parentLevel = headingLevelStack[headingLevelStack.length - 1] || 0;
+
+          if (parentLevel > 0 && currentLevel > parentLevel + 1) {
+            const normalizedLevel = parentLevel + 1;
+            const newTagName = `h${normalizedLevel}`;
+            opening.name.name = newTagName;
             if (path.node.closingElement) {
               path.node.closingElement.name.name = newTagName;
             }
-            violations.push({
-              ruleId: 'HEADING_HIERARCHY_SKIP',
-              line: openingElement.loc?.start?.line || 1,
-              message: `Heading hierarchy skip: converted <${tagName}> to <${newTagName}> to follow <h${lastHeadingLevel}>.`
+            hasChanges = true;
+            this.transformLog.push({
+              type: 'HEADING_HIERARCHY_NORMALIZATION',
+              line: opening.loc ? opening.loc.start.line : 1,
+              description: `Normalized disjoint heading hierarchy <${tagName}> to <${newTagName}>`
             });
-            lastHeadingLevel = correctedLevel;
+            headingLevelStack.push(normalizedLevel);
           } else {
-            lastHeadingLevel = currentLevel;
+            headingLevelStack.push(currentLevel);
           }
         }
 
-        // 2. Non-Semantic Clickable Element Transformation (div, span, etc. with onClick)
-        const isNonSemantic = ['div', 'span', 'p', 'section', 'article'].includes(tagName);
-        const onClickAttr = openingElement.attributes.find(
-          attr => t.isJSXAttribute(attr) && attr.name.name === 'onClick'
+        // 3. Low-contrast Tailwind token remediation
+        const classAttr = opening.attributes.find(
+          (attr) =>
+            t.isJSXAttribute(attr) &&
+            attr.name &&
+            (attr.name.name === 'className' || attr.name.name === 'class')
         );
 
-        if (isNonSemantic && onClickAttr) {
-          let hasRole = openingElement.attributes.some(
-            attr => t.isJSXAttribute(attr) && attr.name.name === 'role'
-          );
-          let hasTabIndex = openingElement.attributes.some(
-            attr => t.isJSXAttribute(attr) && attr.name.name === 'tabIndex'
-          );
-          let hasKeyDown = openingElement.attributes.some(
-            attr => t.isJSXAttribute(attr) && (attr.name.name === 'onKeyDown' || attr.name.name === 'onKeyUp')
-          );
-
-          if (!hasRole) {
-            openingElement.attributes.push(
-              t.jsxAttribute(t.jsxIdentifier('role'), t.stringLiteral('button'))
-            );
-          }
-
-          if (!hasTabIndex) {
-            openingElement.attributes.push(
-              t.jsxAttribute(t.jsxIdentifier('tabIndex'), t.jsxExpressionContainer(t.numericLiteral(0)))
-            );
-          }
-
-          if (!hasKeyDown) {
-            const onKeyDownHandler = t.jsxAttribute(
-              t.jsxIdentifier('onKeyDown'),
-              t.jsxExpressionContainer(
-                t.arrowFunctionExpression(
-                  [t.identifier('e')],
-                  t.blockStatement([
-                    t.ifStatement(
-                      t.logicalExpression(
-                        '||',
-                        t.binaryExpression('===', t.memberExpression(t.identifier('e'), t.identifier('key')), t.stringLiteral('Enter')),
-                        t.binaryExpression('===', t.memberExpression(t.identifier('e'), t.identifier('key')), t.stringLiteral(' '))
-                      ),
-                      t.blockStatement([
-                        t.expressionStatement(t.callExpression(t.memberExpression(t.identifier('e'), t.identifier('preventDefault')), [])),
-                        t.expressionStatement(
-                          t.isJSXExpressionContainer(onClickAttr.value) && t.isArrowFunctionExpression(onClickAttr.value.expression)
-                            ? t.callExpression(onClickAttr.value.expression, [t.identifier('e')])
-                            : t.callExpression(t.identifier('console.log'), [t.stringLiteral('a11y-action')])
-                        )
-                      ])
-                    )
-                  ])
-                )
-              )
-            );
-            openingElement.attributes.push(onKeyDownHandler);
-          }
-
-          violations.push({
-            ruleId: 'NON_SEMANTIC_CLICKABLE',
-            line: openingElement.loc?.start?.line || 1,
-            message: `Interactive non-semantic <${tagName}> converted with role="button", tabIndex={0}, and onKeyDown handler.`
-          });
-        }
-
-        // 3. Low-Contrast Tailwind Token Upgrade (APCA 3.0 Lc compliant)
-        const classNameAttr = openingElement.attributes.find(
-          attr => t.isJSXAttribute(attr) && (attr.name.name === 'className' || attr.name.name === 'class')
-        );
-
-        if (classNameAttr && t.isStringLiteral(classNameAttr.value)) {
-          let classNames = classNameAttr.value.value;
-          let changed = false;
-
-          const replacements = [
+        if (classAttr && t.isStringLiteral(classAttr.value)) {
+          let classStr = classAttr.value.value;
+          const tokenReplacements = [
             { from: /\btext-gray-400\b/g, to: 'text-gray-700' },
-            { from: /\btext-gray-300\b/g, to: 'text-gray-800' },
             { from: /\btext-slate-400\b/g, to: 'text-slate-700' },
-            { from: /\btext-zinc-400\b/g, to: 'text-zinc-700' }
+            { from: /\btext-zinc-400\b/g, to: 'text-zinc-700' },
+            { from: /\btext-neutral-400\b/g, to: 'text-neutral-700' },
+            { from: /\btext-stone-400\b/g, to: 'text-stone-700' }
           ];
 
-          for (const rep of replacements) {
-            if (rep.from.test(classNames)) {
-              classNames = classNames.replace(rep.from, rep.to);
-              changed = true;
+          let modified = false;
+          for (const rep of tokenReplacements) {
+            if (rep.from.test(classStr)) {
+              classStr = classStr.replace(rep.from, rep.to);
+              modified = true;
             }
           }
 
-          if (changed) {
-            classNameAttr.value.value = classNames;
-            violations.push({
-              ruleId: 'TAILWIND_CONTRAST_REMEDIATION',
-              line: openingElement.loc?.start?.line || 1,
-              message: 'Upgraded low-contrast Tailwind text token to high-contrast token for APCA 3.0 Lc compliance.'
+          if (modified) {
+            classAttr.value.value = classStr;
+            hasChanges = true;
+            this.transformLog.push({
+              type: 'TAILWIND_CONTRAST_TOKEN_REMEDIATION',
+              line: opening.loc ? opening.loc.start.line : 1,
+              description: `Upgraded low-contrast Tailwind text tokens to APCA Lc >= 60 compliant equivalents`
             });
           }
         }
 
-        // 4. Decorative SVG Isolation
+        // 4. Decorative SVG isolation
         if (tagName === 'svg') {
-          const hasAriaHidden = openingElement.attributes.some(
-            attr => t.isJSXAttribute(attr) && attr.name.name === 'aria-hidden'
+          const hasAriaHidden = opening.attributes.some(
+            (attr) => t.isJSXAttribute(attr) && attr.name && attr.name.name === 'aria-hidden'
           );
-          const hasAriaLabel = openingElement.attributes.some(
-            attr => t.isJSXAttribute(attr) && attr.name.name === 'aria-label'
+          const hasRole = opening.attributes.some(
+            (attr) => t.isJSXAttribute(attr) && attr.name && attr.name.name === 'role'
+          );
+          const hasAriaLabel = opening.attributes.some(
+            (attr) =>
+              t.isJSXAttribute(attr) &&
+              attr.name &&
+              ['aria-label', 'aria-labelledby'].includes(attr.name.name)
           );
 
-          if (!hasAriaHidden && !hasAriaLabel) {
-            openingElement.attributes.push(
+          if (!hasAriaHidden && !hasRole && !hasAriaLabel) {
+            opening.attributes.push(
               t.jsxAttribute(t.jsxIdentifier('aria-hidden'), t.stringLiteral('true'))
             );
-            violations.push({
-              ruleId: 'DECORATIVE_SVG_ISOLATION',
-              line: openingElement.loc?.start?.line || 1,
-              message: 'Decorative SVG element isolated with aria-hidden="true".'
+            opening.attributes.push(
+              t.jsxAttribute(t.jsxIdentifier('focusable'), t.stringLiteral('false'))
+            );
+            hasChanges = true;
+            this.transformLog.push({
+              type: 'DECORATIVE_SVG_ISOLATION',
+              line: opening.loc ? opening.loc.start.line : 1,
+              description: 'Appended aria-hidden="true" and focusable="false" to unlabelled decorative SVG'
             });
           }
         }
 
-        // 5. Input Missing Accessible Label
+        // 5. Unlabelled form input remediation
         if (tagName === 'input') {
-          const hasAriaLabel = openingElement.attributes.some(
-            attr => t.isJSXAttribute(attr) && (attr.name.name === 'aria-label' || attr.name.name === 'aria-labelledby')
+          const typeAttr = opening.attributes.find(
+            (a) => t.isJSXAttribute(a) && a.name && a.name.name === 'type'
           );
-          const placeholderAttr = openingElement.attributes.find(
-            attr => t.isJSXAttribute(attr) && attr.name.name === 'placeholder'
-          );
+          const inputType = typeAttr && t.isStringLiteral(typeAttr.value) ? typeAttr.value.value : 'text';
 
-          if (!hasAriaLabel && placeholderAttr && t.isStringLiteral(placeholderAttr.value)) {
-            openingElement.attributes.push(
-              t.jsxAttribute(t.jsxIdentifier('aria-label'), t.stringLiteral(placeholderAttr.value.value))
+          if (inputType !== 'hidden') {
+            const hasAriaLabel = opening.attributes.some(
+              (a) =>
+                t.isJSXAttribute(a) &&
+                a.name &&
+                ['aria-label', 'aria-labelledby', 'id'].includes(a.name.name)
             );
-            violations.push({
-              ruleId: 'FORM_INPUT_MISSING_LABEL',
-              line: openingElement.loc?.start?.line || 1,
-              message: `Injected aria-label="${placeholderAttr.value.value}" on unlabeled input field.`
-            });
+            if (!hasAriaLabel) {
+              const placeholderAttr = opening.attributes.find(
+                (a) => t.isJSXAttribute(a) && a.name && a.name.name === 'placeholder'
+              );
+              const labelText =
+                placeholderAttr && t.isStringLiteral(placeholderAttr.value)
+                  ? placeholderAttr.value.value
+                  : 'Input Field';
+
+              opening.attributes.push(
+                t.jsxAttribute(t.jsxIdentifier('aria-label'), t.stringLiteral(labelText))
+              );
+              hasChanges = true;
+              this.transformLog.push({
+                type: 'FORM_INPUT_ACCESSIBLE_NAME',
+                line: opening.loc ? opening.loc.start.line : 1,
+                description: `Synthesized aria-label="${labelText}" on unlabelled <input>`
+              });
+            }
           }
         }
       }
     });
 
-    const output = generate(ast, { retainLines: false }, code);
-    const hasModifications = violations.length > 0;
+    const output = generate(ast, { retainLines: false, compact: false }, code);
 
     return {
       code: output.code,
-      ast,
-      modified: hasModifications,
-      transformed: hasModifications,
-      hasModifications,
-      violations,
-      changes: violations,
-      fixes: violations,
-      remediatedCount: violations.length
+      transformed: hasChanges,
+      hasChanges,
+      transformations: this.transformLog,
+      changes: this.transformLog,
+      ast
     };
   }
 }
 
 export const EnterpriseTranspiler = EnterpriseASTTranspiler;
-export default EnterpriseASTTranspiler;
+
+export function transpileComponent(code, filename = 'Component.jsx', options = {}) {
+  return EnterpriseASTTranspiler.transpileComponent(code, filename, options);
+}
