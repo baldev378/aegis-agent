@@ -1,51 +1,81 @@
-name: 'AEGIS Autonomous A11y Remediation Engine'
-description: 'Enterprise autonomous accessibility neural compiler that parses React/TSX and opens remediation Pull Requests.'
-author: 'AEGIS Systems'
+name: 'Aegis Enterprise Accessibility Agent'
+description: 'Autonomous AI neural compiler that audits web applications via CDP, maps violations to React JSX/TSX source code, and auto-generates verified pull requests.'
+author: 'Aegis Autonomous Neural Systems'
+branding:
+  icon: 'shield'
+  color: 'blue'
 
 inputs:
-  target_url:
-    description: 'Target live staging/production URL to audit'
+  github-token:
+    description: 'GitHub Token with repository and pull-request write permissions (usually secrets.GITHUB_TOKEN or a PAT).'
+    required: true
+    default: ${{ github.token }}
+  target-url:
+    description: 'Target staging or production URL to audit via CDP/Playwright. If omitted, runs in static AST code audit mode.'
     required: false
     default: ''
-  src_dir:
-    description: 'Source code directory to scan and transpile'
+  src-dir:
+    description: 'Root source directory containing React JSX/TSX components to inspect and auto-remediate.'
     required: false
-    default: './src'
-  github_token:
-    description: 'GitHub Token for opening automated Pull Requests'
-    required: true
-  fail_on_critical:
-    description: 'Whether to fail the CI/CD pipeline if critical violations are found'
+    default: 'src'
+  auto-fix:
+    description: 'Whether to automatically compile AST fixes and dispatch a Pull Request.'
+    required: false
+    default: 'true'
+  pr-mode:
+    description: 'PR dispatch strategy: "branch" (creates branch and PR), "commit" (direct commit), or "comment" (PR comment only).'
+    required: false
+    default: 'branch'
+  contrast-engine:
+    description: 'Contrast computation algorithm: "apca" (W3C APCA 3.0 Lc) or "wcag2" (4.5:1 relative luminance).'
+    required: false
+    default: 'apca'
+  fail-on-violation:
+    description: 'Whether to fail the CI step (exit code 1) if unfixable critical violations remain.'
     required: false
     default: 'false'
+  compliance-standards:
+    description: 'Comma-delimited regulatory compliance targets: "WCAG2.2-AA,IS-5568,EAA-2025,Section-508".'
+    required: false
+    default: 'WCAG2.2-AA,IS-5568,EAA-2025'
 
 outputs:
-  pr_url:
-    description: 'URL of the generated remediation Pull Request'
-  violations_count:
-    description: 'Total number of accessibility violations detected'
-  remediated_count:
-    description: 'Total number of source files automatically remediated'
+  total-violations:
+    description: 'Total number of accessibility violations detected across runtime and static passes.'
+    value: ${{ steps.run-aegis.outputs.total-violations }}
+  fixed-violations:
+    description: 'Total number of violations successfully auto-remediated and verified.'
+    value: ${{ steps.run-aegis.outputs.fixed-violations }}
+  pr-url:
+    description: 'URL of the newly opened or updated Pull Request containing the AST fixes.'
+    value: ${{ steps.run-aegis.outputs.pr-url }}
+  compliance-score:
+    description: 'Calculated compliance score (0-100%) against selected regulatory standards.'
+    value: ${{ steps.run-aegis.outputs.compliance-score }}
+  audit-summary:
+    description: 'JSON stringified summary of the entire audit run.'
+    value: ${{ steps.run-aegis.outputs.audit-summary }}
 
 runs:
   using: 'composite'
   steps:
-    - name: Setup Node.js
+    - name: Set up Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: 20
+        node-version: '20'
 
-    - name: Install AEGIS Engine Dependencies
-      shell: bash
-      run: |
-        npm install
-        npx playwright install chromium --with-deps
-
-    - name: Run AEGIS Autonomous Pipeline
+    - name: Run Aegis Autonomous Agent
+      id: run-aegis
       shell: bash
       env:
-        GITHUB_TOKEN: ${{ inputs.github_token }}
-        INPUT_TARGET_URL: ${{ inputs.target_url }}
-        INPUT_SRC_DIR: ${{ inputs.src_dir }}
-        INPUT_FAIL_ON_CRITICAL: ${{ inputs.fail_on_critical }}
-      run: node bin/cli.js
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_TARGET_URL: ${{ inputs.target-url }}
+        INPUT_SRC_DIR: ${{ inputs.src-dir }}
+        INPUT_AUTO_FIX: ${{ inputs.auto-fix }}
+        INPUT_PR_MODE: ${{ inputs.pr-mode }}
+        INPUT_CONTRAST_ENGINE: ${{ inputs.contrast-engine }}
+        INPUT_FAIL_ON_VIOLATION: ${{ inputs.fail-on-violation }}
+        INPUT_COMPLIANCE_STANDARDS: ${{ inputs.compliance-standards }}
+        GITHUB_WORKSPACE: ${{ github.workspace }}
+      run: |
+        node ${{ github.action_path }}/src/action/entrypoint.js
