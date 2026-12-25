@@ -1,168 +1,137 @@
 /**
- * AEGIS Autonomous Accessibility Neural Compiler
- * Module: Octokit PR Engine (GitHub REST API Client)
+ * src/github/octokit-pr-engine.js
+ * ------------------------------------------------------------------
+ * Enterprise GitHub REST API Git Database & Pull Request Client.
+ * Uses native fetch (zero third-party dependencies).
+ * ------------------------------------------------------------------
  */
 
 export class OctokitPREngine {
-  constructor(token, baseUrl = 'https://api.github.com') {
+  constructor(token = '', optionsOrBaseUrl = 'https://api.github.com') {
     this.token = token;
-    this.baseUrl = baseUrl.replace(/\/$/, '');
-  }
+    let baseUrl = 'https://api.github.com';
+    let owner = 'unknown-owner';
+    let repo = 'unknown-repo';
 
-  async _request(endpoint, options = {}) {
-    if (!this.token) {
-      throw new Error('OCTOKIT_AUTH_ERROR: GITHUB_TOKEN is required for remote operations.');
+    if (typeof optionsOrBaseUrl === 'string') {
+      baseUrl = optionsOrBaseUrl;
+    } else if (typeof optionsOrBaseUrl === 'object' && optionsOrBaseUrl !== null) {
+      baseUrl = optionsOrBaseUrl.baseUrl || 'https://api.github.com';
+      owner = optionsOrBaseUrl.owner || owner;
+      repo = optionsOrBaseUrl.repo || repo;
     }
 
-    const url = `${this.baseUrl}${endpoint}`;
+    this.baseUrl = String(baseUrl).replace(/\/+$/, '');
+    this.owner = owner;
+    this.repo = repo;
+  }
+
+  async request(endpoint, options = {}) {
+    const url = endpoint.startsWith('http') ? endpoint : `${this.baseUrl}${endpoint}`;
     const headers = {
-      'Accept': 'application/vnd.github+json',
-      'Authorization': `Bearer ${this.token}`,
+      Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'aegis-accessibility-agent/1.0',
-      ...(options.headers || {}),
+      'User-Agent': 'Aegis-Autonomous-Accessibility-Agent',
+      ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
+      ...(options.headers || {})
     };
+
+    if (options.body && typeof options.body === 'object') {
+      options.body = JSON.stringify(options.body);
+      headers['Content-Type'] = 'application/json';
+    }
 
     const response = await fetch(url, { ...options, headers });
-    
+
     if (!response.ok) {
-      const errorBody = await response.text();
-      throw new Error(`GITHUB_API_ERROR [${response.status}] ${options.method || 'GET'} ${endpoint}: ${errorBody}`);
+      const errorText = await response.text();
+      throw new Error(`GitHub API Error [${response.status}] ${endpoint}: ${errorText}`);
     }
 
-    return response.status === 204 ? null : response.json();
+    if (response.status === 204) return null;
+    return response.json();
   }
 
-  async getDefaultBranchRef(owner, repo) {
-    const repoData = await this._request(`/repos/${owner}/${repo}`);
-    const defaultBranch = repoData.default_branch || 'main';
-    const refData = await this._request(`/repos/${owner}/${repo}/git/ref/heads/${defaultBranch}`);
-    return {
-      branch: defaultBranch,
-      sha: refData.object.sha,
-    };
+  async getRef(ref = 'heads/main') {
+    return this.request(`/repos/${this.owner}/${this.repo}/git/ref/${ref}`);
   }
 
-  async createBranch(owner, repo, branchName, baseSha) {
-    return this._request(`/repos/${owner}/${repo}/git/refs`, {
+  async createRef(ref, sha) {
+    return this.request(`/repos/${this.owner}/${this.repo}/git/refs`, {
       method: 'POST',
-      body: JSON.stringify({
-        ref: `refs/heads/${branchName}`,
-        sha: baseSha,
-      }),
+      body: { ref: `refs/heads/${ref.replace(/^refs\/heads\//, '')}`, sha }
     });
   }
 
-  async createTree(owner, repo, baseTreeSha, files) {
-    const treePayload = files.map(file => ({
-      path: file.path,
-      mode: '100644',
-      type: 'blob',
-      content: file.content,
-    }));
-
-    const result = await this._request(`/repos/${owner}/${repo}/git/trees`, {
+  async createBlob(content) {
+    return this.request(`/repos/${this.owner}/${this.repo}/git/blobs`, {
       method: 'POST',
-      body: JSON.stringify({
-        base_tree: baseTreeSha,
-        tree: treePayload,
-      }),
+      body: { content, encoding: 'utf-8' }
     });
-
-    return result.sha;
   }
 
-  async createCommit(owner, repo, message, treeSha, parentSha) {
-    const result = await this._request(`/repos/${owner}/${repo}/git/commits`, {
+  async createTree(baseTreeSha, treeItems) {
+    return this.request(`/repos/${this.owner}/${this.repo}/git/trees`, {
       method: 'POST',
-      body: JSON.stringify({
-        message,
-        tree: treeSha,
-        parents: [parentSha],
-      }),
+      body: { base_tree: baseTreeSha, tree: treeItems }
     });
-
-    return result.sha;
   }
 
-  async updateBranchRef(owner, repo, branchName, commitSha) {
-    return this._request(`/repos/${owner}/${repo}/git/refs/heads/${branchName}`, {
+  async createCommit(message, treeSha, parentShas = []) {
+    return this.request(`/repos/${this.owner}/${this.repo}/git/commits`, {
+      method: 'POST',
+      body: { message, tree: treeSha, parents: parentShas }
+    });
+  }
+
+  async updateRef(ref, sha, force = false) {
+    return this.request(`/repos/${this.owner}/${this.repo}/git/refs/${ref.replace(/^refs\//, '')}`, {
       method: 'PATCH',
-      body: JSON.stringify({
-        sha: commitSha,
-        force: false,
-      }),
+      body: { sha, force }
     });
   }
 
-  async createPullRequest(owner, repo, { title, head, base, body }) {
-    return this._request(`/repos/${owner}/${repo}/pulls`, {
+  async createPullRequest({ title, body, head, base = 'main' }) {
+    return this.request(`/repos/${this.owner}/${this.repo}/pulls`, {
       method: 'POST',
-      body: JSON.stringify({
-        title,
-        head,
-        base,
-        body,
-        maintainer_can_modify: true,
-      }),
+      body: { title, body, head, base }
     });
   }
 
-  async addReviewComments(owner, repo, pullNumber, commitId, comments) {
-    if (!comments || comments.length === 0) return [];
-
-    return this._request(`/repos/${owner}/${repo}/pulls/${pullNumber}/reviews`, {
+  async createReviewComment(pullNumber, { body, commitId, path, line }) {
+    return this.request(`/repos/${this.owner}/${this.repo}/pulls/${pullNumber}/comments`, {
       method: 'POST',
-      body: JSON.stringify({
-        commit_id: commitId,
-        event: 'COMMENT',
-        comments: comments.map(c => ({
-          path: c.path,
-          line: c.line,
-          side: 'RIGHT',
-          body: c.body,
-        })),
-      }),
+      body: { body, commit_id: commitId, path, line, side: 'RIGHT' }
     });
   }
 
-  async dispatchRemediationPipeline({
-    owner,
-    repo,
-    branchName,
-    commitMessage,
-    prTitle,
-    prBody,
-    files,
-    reviewComments = [],
-  }) {
-    const defaultRef = await this.getDefaultBranchRef(owner, repo);
-    await this.createBranch(owner, repo, branchName, defaultRef.sha);
+  async createBranchAndCommit({ branchName, baseBranch = 'main', commitMessage, files = [] }) {
+    const baseRef = await this.getRef(`heads/${baseBranch}`);
+    const baseSha = baseRef.object.sha;
 
-    const treeSha = await this.createTree(owner, repo, defaultRef.sha, files);
-    const commitSha = await this.createCommit(owner, repo, commitMessage, treeSha, defaultRef.sha);
-    await this.updateBranchRef(owner, repo, branchName, commitSha);
+    await this.createRef(branchName, baseSha);
 
-    const pr = await this.createPullRequest(owner, repo, {
-      title: prTitle,
-      head: branchName,
-      base: defaultRef.branch,
-      body: prBody,
-    });
-
-    if (reviewComments.length > 0) {
-      try {
-        await this.addReviewComments(owner, repo, pr.number, commitSha, reviewComments);
-      } catch (err) {
-        console.warn(`[AEGIS-PR-DISPATCHER] Inline review comments notice: ${err.message}`);
-      }
+    const treeItems = [];
+    for (const file of files) {
+      const blob = await this.createBlob(file.content);
+      treeItems.push({
+        path: file.path,
+        mode: '100644',
+        type: 'blob',
+        sha: blob.sha
+      });
     }
 
-    return {
-      pullNumber: pr.number,
-      pullUrl: pr.html_url,
-      branchName,
-      commitSha,
-    };
+    const newTree = await this.createTree(baseSha, treeItems);
+    const commit = await this.createCommit(commitMessage, newTree.sha, [baseSha]);
+    await this.updateRef(`heads/${branchName}`, commit.sha);
+
+    return { commitSha: commit.sha, branch: branchName };
   }
 }
+
+export function createOctokitClient(token, options) {
+  return new OctokitPREngine(token, options);
+}
+
+export default OctokitPREngine;
