@@ -70,7 +70,7 @@ ${violationRows}
    */
   static synthesizeReviewComments(violations = []) {
     return violations.map(v => {
-      const filePath = v.filePath || v.path || 'component.jsx';
+      const filePath = v.filePath || v.path || v.file || 'component.jsx';
       const line = Number(v.line) || 1;
       const ruleId = v.ruleId || 'ACCESSIBILITY_REMEDIATION';
       const description = v.description || v.message || 'Remediated accessibility violation';
