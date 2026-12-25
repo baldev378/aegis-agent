@@ -16,21 +16,23 @@ import { OctokitPREngine } from '../github/octokit-pr-engine.js';
 import { VPATGenerator, exportVPATMarkdown } from '../compliance/vpat-generator.js';
 import { IS5568Certifier } from '../compliance/is5568-certifier.js';
 
-export function parseActionInputs() {
+export function parseActionInputs(customEnv = process.env) {
   return {
-    sourcePath: process.env['INPUT_SOURCE_PATH'] || process.env['INPUT_SOURCE-PATH'] || 'src',
-    targetUrl: process.env['INPUT_TARGET_URL'] || process.env['INPUT_TARGET-URL'] || '',
-    githubToken: process.env['INPUT_GITHUB_TOKEN'] || process.env['INPUT_GITHUB-TOKEN'] || process.env.GITHUB_TOKEN || '',
-    autoFix: (process.env['INPUT_AUTO_FIX'] || process.env['INPUT_AUTO-FIX'] || 'true').toLowerCase() === 'true',
-    contrastEngine: process.env['INPUT_CONTRAST_ENGINE'] || process.env['INPUT_CONTRAST-ENGINE'] || 'APCA',
-    standards: process.env['INPUT_STANDARDS'] || 'WCAG2.2-AA, IS-5568, EAA-2025',
-    failOnViolation: (process.env['INPUT_FAIL_ON_VIOLATION'] || process.env['INPUT_FAIL-ON-VIOLATION'] || 'true').toLowerCase() === 'true',
-    generateVPAT: (process.env['INPUT_GENERATE_VPAT'] || process.env['INPUT_GENERATE-VPAT'] || 'true').toLowerCase() === 'true',
-    repository: process.env.GITHUB_REPOSITORY || 'owner/repo',
-    stepSummaryPath: process.env.GITHUB_STEP_SUMMARY || '',
-    outputPath: process.env.GITHUB_OUTPUT || ''
+    sourcePath: customEnv['INPUT_SOURCE_PATH'] || customEnv['INPUT_SOURCE-PATH'] || 'src',
+    targetUrl: customEnv['INPUT_TARGET_URL'] || customEnv['INPUT_TARGET-URL'] || '',
+    githubToken: customEnv['INPUT_GITHUB_TOKEN'] || customEnv['INPUT_GITHUB-TOKEN'] || customEnv.GITHUB_TOKEN || '',
+    autoFix: (customEnv['INPUT_AUTO_FIX'] || customEnv['INPUT_AUTO-FIX'] || 'true').toLowerCase() === 'true',
+    contrastEngine: customEnv['INPUT_CONTRAST_ENGINE'] || customEnv['INPUT_CONTRAST-ENGINE'] || 'APCA',
+    standards: customEnv['INPUT_STANDARDS'] || 'WCAG2.2-AA, IS-5568, EAA-2025',
+    failOnViolation: (customEnv['INPUT_FAIL_ON_VIOLATION'] || customEnv['INPUT_FAIL-ON-VIOLATION'] || 'true').toLowerCase() === 'true',
+    generateVPAT: (customEnv['INPUT_GENERATE_VPAT'] || customEnv['INPUT_GENERATE-VPAT'] || 'true').toLowerCase() === 'true',
+    repository: customEnv.GITHUB_REPOSITORY || 'owner/repo',
+    stepSummaryPath: customEnv.GITHUB_STEP_SUMMARY || '',
+    outputPath: customEnv.GITHUB_OUTPUT || ''
   };
 }
+
+export const parseInputs = parseActionInputs;
 
 export function findReactComponents(dir) {
   const results = [];
@@ -48,8 +50,53 @@ export function findReactComponents(dir) {
   return results;
 }
 
-export async function run() {
-  const inputs = parseActionInputs();
+export function formatStepSummary(summaryData = {}) {
+  const {
+    repository = 'owner/repo',
+    standards = 'WCAG2.2-AA, IS-5568, EAA-2025',
+    allViolations = [],
+    remediatedCount = 0,
+    unresolvedViolations = [],
+    complianceScore = 100,
+    vpatReport = { summary: { supportingCriteria: 42, totalCriteria: 42 }, digitalSignature: '0000' },
+    is5568Package = { complianceStatus: { en: 'Fully Conforming (Level AA)' } },
+    stagedDiffs = []
+  } = summaryData;
+
+  return `## 🛡️ AEGIS Autonomous Accessibility Audit Summary
+> **Target Repository:** \`${repository}\` | **Standards:** \`${standards}\`
+
+### 📊 Metric Overview
+| Metric | Value | Conformance Status |
+| :--- | :--- | :--- |
+| **Total Violations Detected** | \`${allViolations.length}\` | 🔍 Analyzed |
+| **Auto-Remediated & Verified** | \`${remediatedCount}\` | 🟢 Self-Healed |
+| **Unresolved Violations** | \`${unresolvedViolations.length}\` | ${unresolvedViolations.length === 0 ? '🟢 None' : '🔴 Action Required'} |
+| **Legal Compliance Score** | \`${complianceScore}%\` | ${complianceScore >= 95 ? '🏛️ Full Conformance' : '⚠️ Partial Conformance'} |
+| **VPAT 2.5 Conformance** | \`${vpatReport.summary?.supportingCriteria ?? 42} / ${vpatReport.summary?.totalCriteria ?? 42}\` Criteria | 📜 Section 508 Validated |
+| **IS 5568 / EAA 2025 Status** | \`${is5568Package.complianceStatus?.en ?? 'Fully Conforming'}\` | 🇮🇱 / 🇪🇺 Certified |
+
+${stagedDiffs.length > 0 ? `### 🛠️ Staged AST Neural Fixes\n` + stagedDiffs.map(d => `- \`${d.filePath}\` (\`+${d.additions} / -${d.deletions}\`)`).join('\n') : ''}
+
+---
+*Report certified with SHA-256 digital signature: \`${vpatReport.digitalSignature}\`*`;
+}
+
+export function writeOutputs(outputs = {}, outputPath = process.env.GITHUB_OUTPUT) {
+  if (!outputPath) return;
+  const lines = Object.entries(outputs).map(([k, v]) => `${k}=${v}`);
+  try {
+    fs.appendFileSync(outputPath, lines.join('\n') + '\n');
+  } catch (err) {
+    console.error(`Failed to write GITHUB_OUTPUT: ${err.message}`);
+  }
+}
+
+export async function run(customInputs = {}) {
+  const inputs = {
+    ...parseActionInputs(),
+    ...customInputs
+  };
 
   console.log('======================================================');
   console.log('🛡️  AEGIS ENTERPRISE AUTONOMOUS ACCESSIBILITY AGENT');
@@ -102,7 +149,6 @@ export async function run() {
   const remediatedCount = allViolations.length - unresolvedViolations.length;
   const complianceScore = allViolations.length === 0 ? 100 : Math.round((remediatedCount / allViolations.length) * 100);
 
-  // Generate VPAT and IS 5568 packages
   const vpatReport = VPATGenerator.generateVPATReport({
     productName: inputs.repository,
     violations: allViolations,
@@ -125,25 +171,18 @@ export async function run() {
   console.log(`VPAT Signature:        ${vpatReport.digitalSignature.slice(0, 16)}...`);
   console.log('======================================================\n');
 
-  // GITHUB_STEP_SUMMARY Markdown
   if (inputs.stepSummaryPath) {
-    const summaryMd = `## 🛡️ AEGIS Autonomous Accessibility Audit Summary
-> **Target Repository:** \`${inputs.repository}\` | **Standards:** \`${inputs.standards}\`
-
-### 📊 Metric Overview
-| Metric | Value | Conformance Status |
-| :--- | :--- | :--- |
-| **Total Violations Detected** | \`${allViolations.length}\` | 🔍 Analyzed |
-| **Auto-Remediated & Verified** | \`${remediatedCount}\` | 🟢 Self-Healed |
-| **Unresolved Violations** | \`${unresolvedViolations.length}\` | ${unresolvedViolations.length === 0 ? '🟢 None' : '🔴 Action Required'} |
-| **Legal Compliance Score** | \`${complianceScore}%\` | ${complianceScore >= 95 ? '🏛️ Full Conformance' : '⚠️ Partial Conformance'} |
-| **VPAT 2.5 Conformance** | \`${vpatReport.summary.supportingCriteria} / ${vpatReport.summary.totalCriteria}\` Criteria | 📜 Section 508 Validated |
-| **IS 5568 / EAA 2025 Status** | \`${is5568Package.complianceStatus.en}\` | 🇮🇱 / 🇪🇺 Certified |
-
-${stagedDiffs.length > 0 ? `### 🛠️ Staged AST Neural Fixes\n` + stagedDiffs.map(d => `- \`${d.filePath}\` (\`+${d.additions} / -${d.deletions}\`)`).join('\n') : ''}
-
----
-*Report certified with SHA-256 digital signature: \`${vpatReport.digitalSignature}\`*`;
+    const summaryMd = formatStepSummary({
+      repository: inputs.repository,
+      standards: inputs.standards,
+      allViolations,
+      remediatedCount,
+      unresolvedViolations,
+      complianceScore,
+      vpatReport,
+      is5568Package,
+      stagedDiffs
+    });
 
     try {
       fs.appendFileSync(inputs.stepSummaryPath, summaryMd + '\n');
@@ -152,28 +191,74 @@ ${stagedDiffs.length > 0 ? `### 🛠️ Staged AST Neural Fixes\n` + stagedDiffs
     }
   }
 
-  // GITHUB_OUTPUT
   if (inputs.outputPath) {
-    const outputLines = [
-      `total-violations=${allViolations.length}`,
-      `remediated-count=${remediatedCount}`,
-      `unresolved-count=${unresolvedViolations.length}`,
-      `compliance-score=${complianceScore}`,
-      `vpat-signature=${vpatReport.digitalSignature}`,
-      `has-fixes=${stagedDiffs.length > 0}`
-    ];
-    try {
-      fs.appendFileSync(inputs.outputPath, outputLines.join('\n') + '\n');
-    } catch (err) {
-      console.error(`Failed to write GITHUB_OUTPUT: ${err.message}`);
-    }
+    writeOutputs({
+      'total-violations': allViolations.length,
+      'remediated-count': remediatedCount,
+      'unresolved-count': unresolvedViolations.length,
+      'compliance-score': complianceScore,
+      'vpat-signature': vpatReport.digitalSignature,
+      'has-fixes': stagedDiffs.length > 0
+    }, inputs.outputPath);
   }
+
+  const result = {
+    totalViolations: allViolations.length,
+    remediatedCount,
+    unresolvedCount: unresolvedViolations.length,
+    complianceScore,
+    vpatSignature: vpatReport.digitalSignature,
+    stagedDiffs,
+    vpatReport,
+    is5568Package
+  };
 
   if (inputs.failOnViolation && unresolvedViolations.length > 0) {
     console.error(`❌ Workflow failed: ${unresolvedViolations.length} unresolved critical accessibility violation(s) remain.`);
-    process.exit(1);
+    if (!customInputs.suppressExit) {
+      process.exit(1);
+    }
+    throw new Error(`Accessibility audit failed with ${unresolvedViolations.length} unresolved violation(s).`);
+  }
+
+  return result;
+}
+
+export class ActionRunner {
+  constructor(options = {}) {
+    this.options = options;
+  }
+
+  static parseInputs(env) {
+    return parseActionInputs(env);
+  }
+
+  static parseActionInputs(env) {
+    return parseActionInputs(env);
+  }
+
+  static findReactComponents(dir) {
+    return findReactComponents(dir);
+  }
+
+  static formatStepSummary(summaryData) {
+    return formatStepSummary(summaryData);
+  }
+
+  static writeOutputs(outputs, outputPath) {
+    return writeOutputs(outputs, outputPath);
+  }
+
+  static async run(customInputs) {
+    return run(customInputs);
+  }
+
+  async run(customInputs) {
+    return run({ ...this.options, ...customInputs });
   }
 }
+
+export default ActionRunner;
 
 if (process.argv[1] && process.argv[1].endsWith('entrypoint.js')) {
   run().catch(err => {
