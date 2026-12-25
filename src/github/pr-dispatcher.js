@@ -64,7 +64,7 @@ export class PRDispatcher {
   }
 
   static formatPullRequestBody(options) {
-    return this.formatPRBody(options);
+    return PRDispatcher.formatPRBody(options);
   }
 
   static createInlineReviewComments(violations = []) {
@@ -76,7 +76,7 @@ export class PRDispatcher {
   }
 
   static synthesizeReviewComments(violations) {
-    return this.createInlineReviewComments(violations);
+    return PRDispatcher.createInlineReviewComments(violations);
   }
 
   formatPRBody(options) {
@@ -99,7 +99,7 @@ export class PRDispatcher {
     const branchName = options.branchName || `aegis/a11y-${Date.now()}`;
     const baseBranch = options.baseBranch || 'main';
     const title = options.title || 'fix(a11y): autonomous accessibility remediation';
-    const body = options.body || this.formatPRBody(options);
+    const body = options.body || PRDispatcher.formatPRBody(options);
     const files = (options.fileModifications || options.files || []).map(f => ({
       path: f.filePath || f.path,
       content: f.remediatedCode || f.content || f.modified
@@ -143,10 +143,10 @@ export class PRDispatcher {
   }
 }
 
-export const formatPRBody = PRDispatcher.formatPRBody;
-export const formatPullRequestBody = PRDispatcher.formatPullRequestBody;
-export const createInlineReviewComments = PRDispatcher.createInlineReviewComments;
-export const synthesizeReviewComments = PRDispatcher.synthesizeReviewComments;
+export const formatPRBody = (opts) => PRDispatcher.formatPRBody(opts);
+export const formatPullRequestBody = (opts) => PRDispatcher.formatPRBody(opts);
+export const createInlineReviewComments = (v) => PRDispatcher.createInlineReviewComments(v);
+export const synthesizeReviewComments = (v) => PRDispatcher.createInlineReviewComments(v);
 export async function dispatchAccessibilityPR(octokit, options) {
   const dispatcher = new PRDispatcher(octokit);
   return dispatcher.dispatchAccessibilityPR(options);
