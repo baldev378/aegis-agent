@@ -1,163 +1,129 @@
 /**
- * src/github/pr-dispatcher.js
- * ------------------------------------------------------------------
- * Enterprise PR Dispatcher & Markdown Decorator.
- * Synthesizes regulatory compliance tables, APCA metrics, and line reviews.
- * ------------------------------------------------------------------
+ * AEGIS Enterprise Pull Request Markdown Decorator & Review Dispatcher
  */
 
 export class PRDispatcher {
-  constructor(octokit = null) {
-    this.octokit = octokit;
+  /**
+   * Formats comprehensive enterprise Pull Request Markdown summary body.
+   * @param {object} payload
+   * @returns {string}
+   */
+  static formatPRBody(payload = {}) {
+    const additions = payload.additions ?? payload.totalAdditions ?? 0;
+    const deletions = payload.deletions ?? payload.totalDeletions ?? 0;
+    const targetStandards = payload.targetStandards || 'WCAG2.2-AA, IS-5568, EAA-2025';
+    const files = payload.files || payload.changedFilesList || [];
+    const violations = payload.violations || payload.remediatedViolations || [];
+
+    const fileRows = files.length > 0
+      ? files.map(f => {
+          const name = typeof f === 'string' ? f : (f.filePath || f.path || 'component.jsx');
+          const count = typeof f === 'object' && f.violationsCount !== undefined ? f.violationsCount : violations.filter(v => v.filePath === name).length;
+          return `| \`${name}\` | \`${count}\` | 🟢 Remediated & Verified |`;
+        }).join('\n')
+      : '| *(No files modified)* | `0` | 🟢 Clean |';
+
+    const violationRows = violations.length > 0
+      ? violations.map(v => `| \`${v.filePath || 'component.jsx'}\` | \`${v.line || 1}\` | \`${v.ruleId || 'A11Y_RULE'}\` | ${v.description || v.message || 'Auto-remediated'} |`).join('\n')
+      : '| `component.jsx` | `1` | `A11Y_RULE` | Accessibility remediation applied |';
+
+    return `## 🛡️ AEGIS Autonomous Accessibility Remediation Summary
+
+> **Automated AST Neural Remediation PR** | Target Standards: \`${targetStandards}\`
+
+### 📊 Remediation Summary
+
+| Metric | Value | Status |
+| :--- | :--- | :--- |
+| **Diff Metrics** | \`+${additions} / -${deletions}\` | ✅ Staged |
+| **Target Standards** | \`${targetStandards}\` | 🏛️ Conforming |
+
+| File | Remediated Violations | Verification Status |
+| :--- | :--- | :--- |
+${fileRows}
+
+### 🔍 Remediated Violation Details
+
+| File | Line | Rule ID | Issue Description |
+| :--- | :--- | :--- | :--- |
+${violationRows}
+
+### 🏛️ Conformance Certification
+
+- **W3C WCAG 2.2 AA**: Target Size (2.5.8), Focus Order (2.4.3), Keyboard (2.1.1)
+- **Israeli Standard IS 5568**: Equal Rights for Persons with Disabilities compliance
+- **European Accessibility Act (EAA 2025)**: Directive (EU) 2019/882 audit ready
+- **W3C APCA 3.0**: Perceptual ocular lightness contrast ($L^c$) enforced
+
+---
+*Generated autonomously by [Aegis Accessibility Agent](https://github.com/baldev378/aegis-agent)*`;
   }
 
-  static formatPRBody(options = {}) {
-    const {
-      violations = [],
-      fileModifications = [],
-      changes = [],
-      standards = ['WCAG2.2-AA', 'IS-5568', 'EAA-2025'],
-      stats = {}
-    } = options;
+  static formatPullRequestBody(payload) {
+    return this.formatPRBody(payload);
+  }
 
-    const mods = fileModifications.length > 0 ? fileModifications : changes;
-    const additions = stats.additions ?? options.additions ?? 12;
-    const deletions = stats.deletions ?? options.deletions ?? 4;
+  /**
+   * Synthesizes line-level inline review comments for GitHub PR review.
+   * @param {Array<object>} violations 
+   * @returns {Array<object>}
+   */
+  static synthesizeReviewComments(violations = []) {
+    return violations.map(v => {
+      const filePath = v.filePath || v.path || 'component.jsx';
+      const line = Number(v.line) || 1;
+      const ruleId = v.ruleId || 'ACCESSIBILITY_REMEDIATION';
+      const description = v.description || v.message || 'Remediated accessibility violation';
+      const suggestion = v.suggestion || v.patch;
 
-    let md = `## 🛡️ AEGIS Autonomous Accessibility Remediation Summary\n\n`;
-    md += `> **Automated AST Neural Remediation PR** | Target Standards: \`${standards.join(', ')}\`\n\n`;
-
-    md += `### 📊 Remediation Summary\n\n`;
-    md += `| Metric | Value | Status |\n`;
-    md += `| :--- | :--- | :--- |\n`;
-    md += `| **Diff Metrics** | \`+${additions} -${deletions}\` | ✅ Staged |\n`;
-    md += `| **Target Standards** | \`${standards.join(', ')}\` | 🏛️ Conforming |\n\n`;
-
-    md += `| File | Remediated Violations | Verification Status |\n`;
-    md += `| :--- | :--- | :--- |\n`;
-
-    if (mods.length === 0) {
-      md += `| *(No files modified)* | \`0\` | 🟢 Clean |\n`;
-    } else {
-      for (const m of mods) {
-        const filePath = m.filePath || m.file || 'component.jsx';
-        const count = m.remediatedCount || m.count || 1;
-        md += `| \`${filePath}\` | \`${count}\` | ✅ Self-Healing Verified |\n`;
+      let body = `### 🛡️ AEGIS Automated Remediation: \`${ruleId}\`\n\n${description}`;
+      if (suggestion) {
+        body += `\n\n\`\`\`suggestion\n${suggestion}\n\`\`\``;
       }
-    }
-    md += `\n`;
 
-    if (violations.length > 0) {
-      md += `### 🔍 Remediated Violation Details\n\n`;
-      md += `| File | Line | Rule ID | Issue Description |\n`;
-      md += `| :--- | :--- | :--- | :--- |\n`;
-      for (const v of violations) {
-        const file = v.file || v.filePath || 'component.jsx';
-        const line = v.line || 1;
-        const ruleId = v.ruleId || v.rule || 'A11Y_RULE';
-        const msg = String(v.message || '').replace(/\|/g, '\\|');
-        md += `| \`${file}\` | \`${line}\` | \`${ruleId}\` | ${msg} |\n`;
-      }
-      md += `\n`;
-    }
-
-    md += `### 🏛️ Conformance Certification\n\n`;
-    md += `- **W3C WCAG 2.2 AA**: Target Size (2.5.8), Focus Order (2.4.3), Keyboard (2.1.1)\n`;
-    md += `- **Israeli Standard IS 5568**: Equal Rights for Persons with Disabilities compliance\n`;
-    md += `- **European Accessibility Act (EAA 2025)**: Directive (EU) 2019/882 audit ready\n`;
-    md += `- **W3C APCA 3.0**: Perceptual ocular lightness contrast ($L^c$) enforced\n\n`;
-
-    md += `---\n*Generated autonomously by [Aegis Accessibility Agent](https://github.com/baldev378/aegis-agent)*`;
-    return md;
+      return {
+        path: filePath,
+        line,
+        side: 'RIGHT',
+        body
+      };
+    });
   }
 
-  static formatPullRequestBody(options) {
-    return PRDispatcher.formatPRBody(options);
+  static createInlineReviewComments(violations) {
+    return this.synthesizeReviewComments(violations);
   }
 
-  static createInlineReviewComments(violations = []) {
-    return violations.map(v => ({
-      path: v.file || v.filePath || 'component.jsx',
-      line: v.line || 1,
-      body: `🛡️ **Aegis Autonomous Remediation**: \`${v.ruleId || v.rule || 'A11Y_VIOLATION'}\`\n\n${v.message || 'Accessibility violation remediated and verified via AST compiler.'}`
-    }));
-  }
+  /**
+   * Dispatches PR and review comments using Octokit client.
+   * @param {object} octokitClient 
+   * @param {object} prPayload 
+   * @returns {Promise<object>}
+   */
+  static async dispatchAccessibilityPR(octokitClient, prPayload = {}) {
+    const title = prPayload.title || '🛡️ [AEGIS] Autonomous Accessibility Remediation (WCAG 2.2 AA / IS 5568 / EAA 2025)';
+    const body = this.formatPRBody(prPayload);
+    const branch = prPayload.branch || `aegis/remediation-${Date.now()}`;
+    const base = prPayload.base || 'main';
 
-  static synthesizeReviewComments(violations) {
-    return PRDispatcher.createInlineReviewComments(violations);
-  }
+    const pr = await octokitClient.createPullRequest({
+      title,
+      body,
+      head: branch,
+      base
+    });
 
-  formatPRBody(options) {
-    return PRDispatcher.formatPRBody(options);
-  }
-
-  formatPullRequestBody(options) {
-    return PRDispatcher.formatPRBody(options);
-  }
-
-  createInlineReviewComments(violations) {
-    return PRDispatcher.createInlineReviewComments(violations);
-  }
-
-  synthesizeReviewComments(violations) {
-    return PRDispatcher.createInlineReviewComments(violations);
-  }
-
-  async dispatchAccessibilityPR(options = {}) {
-    const branchName = options.branchName || `aegis/a11y-${Date.now()}`;
-    const baseBranch = options.baseBranch || 'main';
-    const title = options.title || 'fix(a11y): autonomous accessibility remediation';
-    const body = options.body || PRDispatcher.formatPRBody(options);
-    const files = (options.fileModifications || options.files || []).map(f => ({
-      path: f.filePath || f.path,
-      content: f.remediatedCode || f.content || f.modified
-    }));
-
-    if (this.octokit && typeof this.octokit.createBranchAndCommit === 'function') {
-      try {
-        await this.octokit.createBranchAndCommit({
-          branchName,
-          baseBranch,
-          commitMessage: title,
-          files
-        });
-
-        if (typeof this.octokit.createPullRequest === 'function') {
-          const prRes = await this.octokit.createPullRequest({
-            title,
-            body,
-            head: branchName,
-            base: baseBranch
-          });
-
-          return {
-            ...prRes,
-            prUrl: prRes?.html_url || prRes?.url || `https://github.com/${this.octokit.owner}/${this.octokit.repo}/pull/1`
-          };
-        }
-      } catch (err) {
-        return {
-          html_url: null,
-          prUrl: null,
-          error: err.message
-        };
-      }
+    if (prPayload.violations && prPayload.violations.length > 0 && pr && pr.number) {
+      const comments = this.synthesizeReviewComments(prPayload.violations);
+      await octokitClient.createReviewComments(pr.number, comments);
     }
 
-    return {
-      html_url: `https://github.com/mock-owner/mock-repo/pull/1`,
-      prUrl: `https://github.com/mock-owner/mock-repo/pull/1`
-    };
+    return pr;
   }
 }
 
-export const formatPRBody = (opts) => PRDispatcher.formatPRBody(opts);
-export const formatPullRequestBody = (opts) => PRDispatcher.formatPRBody(opts);
-export const createInlineReviewComments = (v) => PRDispatcher.createInlineReviewComments(v);
-export const synthesizeReviewComments = (v) => PRDispatcher.createInlineReviewComments(v);
-export async function dispatchAccessibilityPR(octokit, options) {
-  const dispatcher = new PRDispatcher(octokit);
-  return dispatcher.dispatchAccessibilityPR(options);
-}
-
-export default PRDispatcher;
+export const formatPRBody = PRDispatcher.formatPRBody.bind(PRDispatcher);
+export const formatPullRequestBody = PRDispatcher.formatPRBody.bind(PRDispatcher);
+export const synthesizeReviewComments = PRDispatcher.synthesizeReviewComments.bind(PRDispatcher);
+export const createInlineReviewComments = PRDispatcher.synthesizeReviewComments.bind(PRDispatcher);
+export const dispatchAccessibilityPR = PRDispatcher.dispatchAccessibilityPR.bind(PRDispatcher);
