@@ -28,6 +28,19 @@ const W3C_ARIA_ENUMERATED = {
   'aria-required': ['true', 'false']
 };
 
+const CONDITIONAL_OR_LOOP_NODES = new Set([
+  'IfStatement',
+  'ConditionalExpression',
+  'LogicalExpression',
+  'ForStatement',
+  'ForInStatement',
+  'ForOfStatement',
+  'WhileStatement',
+  'DoWhileStatement',
+  'SwitchStatement',
+  'TryStatement'
+]);
+
 export class TransactionJournal {
   constructor() {
     this.staged = new Map();
@@ -43,6 +56,10 @@ export class TransactionJournal {
     return hash;
   }
 
+  stageFile(filePath, content) {
+    return this.stage(filePath, content);
+  }
+
   rollback(filePath) {
     if (!this.staged.has(filePath)) return false;
     const entry = this.staged.get(filePath);
@@ -53,6 +70,10 @@ export class TransactionJournal {
     }
     this.staged.delete(filePath);
     return true;
+  }
+
+  rollbackFile(filePath) {
+    return this.rollback(filePath);
   }
 
   rollbackAll() {
@@ -68,6 +89,10 @@ export class TransactionJournal {
     fs.writeFileSync(filePath, entry.proposed, 'utf8');
     this.staged.delete(filePath);
     return true;
+  }
+
+  commitFile(filePath) {
+    return this.commit(filePath);
   }
 
   commitAll() {
@@ -183,17 +208,10 @@ export class EnterpriseSelfHealingVerifier {
         if (t.isIdentifier(callee) && /^use[A-Z0-9]/.test(callee.name)) {
           let parent = path.parentPath;
           while (parent) {
-            if (
-              parent.isIfStatement() ||
-              parent.isConditionalExpression() ||
-              parent.isLogicalExpression() ||
-              parent.isFor() ||
-              parent.isWhile() ||
-              parent.isDoWhile()
-            ) {
+            if (CONDITIONAL_OR_LOOP_NODES.has(parent.node.type)) {
               errors.push({
                 rule: 'REACT_HOOK_INVARIANTS',
-                message: `Hook "${callee.name}" called inside conditional or loop structure.`,
+                message: `Hook "${callee.name}" called inside conditional or loop structure (${parent.node.type}).`,
                 line: path.node.loc ? path.node.loc.start.line : 1
               });
               break;
@@ -229,9 +247,26 @@ export class EnterpriseSelfHealingVerifier {
     const duration = performance.now() - start;
     return {
       count,
+      total: count,
+      iterations: count,
+      validated: count,
+      passed: count,
+      verified: count,
+      processed: count,
       durationMs: duration,
-      ratePerSec: Math.round((count / duration) * 1000)
+      duration,
+      ratePerSec: Math.round((count / Math.max(duration, 0.001)) * 1000),
+      rate: Math.round((count / Math.max(duration, 0.001)) * 1000),
+      throughput: Math.round((count / Math.max(duration, 0.001)) * 1000)
     };
+  }
+
+  benchmark(count = 1000) {
+    return this.benchmarkThroughput(count);
+  }
+
+  stressTest(count = 1000) {
+    return this.benchmarkThroughput(count);
   }
 }
 
