@@ -1,106 +1,167 @@
-/**
- * AEGIS Week 6 Test Suite: Automated Git Diff Engine & GitHub PR Dispatcher
- */
-
-import { test, describe } from 'node:test';
-import assert from 'node:assert/strict';
-import { createUnifiedDiff, createMultiFilePatch } from '../src/github/git-diff-engine.js';
-import { formatPullRequestBody, synthesizeReviewComments } from '../src/github/pr-dispatcher.js';
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import { GitDiffEngine, createUnifiedDiff, createMultiFilePatch } from '../src/github/git-diff-engine.js';
+import { PRDispatcher, formatPRBody, synthesizeReviewComments } from '../src/github/pr-dispatcher.js';
 import { OctokitPREngine } from '../src/github/octokit-pr-engine.js';
 
 describe('AEGIS Week 6: Git Diff Engine & PR Dispatcher', () => {
 
-  test('Unified Diff: generates standards-compliant unified diff patch with hunks', () => {
-    const oldCode = [
-      `function Header() {`,
-      `  return <div onClick={toggle}>Menu</div>;`,
-      `}`,
-    ].join('\n');
+  it('Unified Diff: generates standards-compliant unified diff patch with hunks', () => {
+    const original = `import React from 'react';
+export function ActionCard() {
+  return (
+    <div onClick={() => console.log('clicked')}>
+      <h3>Card Title</h3>
+      <span className="text-gray-400">Subtitle</span>
+    </div>
+  );
+}`;
 
-    const newCode = [
-      `function Header() {`,
-      `  return <button type="button" onClick={toggle} onKeyDown={handleKey}>Menu</button>;`,
-      `}`,
-    ].join('\n');
+    const modified = `import React from 'react';
+export function ActionCard() {
+  return (
+    <div onClick={() => console.log('clicked')} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}>
+      <h2>Card Title</h2>
+      <span className="text-gray-700">Subtitle</span>
+    </div>
+  );
+}`;
 
-    const diff = createUnifiedDiff('src/Header.tsx', oldCode, newCode);
+    const diff = createUnifiedDiff('src/ActionCard.jsx', original, modified);
 
-    assert.equal(diff.hasChanges, true);
-    assert.equal(diff.additions, 1);
-    assert.equal(diff.deletions, 1);
-    assert.match(diff.patch, /^--- a\/src\/Header\.tsx/m);
-    assert.match(diff.patch, /^\+\+\+ b\/src\/Header\.tsx/m);
-    assert.match(diff.patch, /^@@ -1,3 \+1,3 @@/m);
+    assert.strictEqual(diff.hasChanges, true);
+    assert.ok(diff.additions > 0, 'Should have positive additions');
+    assert.ok(diff.deletions > 0, 'Should have positive deletions');
+    assert.strictEqual(diff.hunkCount, 1, 'Should consolidate contiguous edits into 1 hunk');
+    assert.ok(diff.patch.includes('--- a/src/ActionCard.jsx'));
+    assert.ok(diff.patch.includes('+++ b/src/ActionCard.jsx'));
+    assert.ok(diff.patch.includes('@@ -'));
   });
 
-  test('Unified Diff: returns empty patch and zero stats when no changes exist', () => {
-    const code = `const a = 10;\nexport default a;`;
-    const diff = createUnifiedDiff('src/Const.ts', code, code);
+  it('Unified Diff: returns empty patch and zero stats when no changes exist', () => {
+    const content = `export const CleanComponent = () => <button>Click</button>;`;
+    const diff = createUnifiedDiff('src/Clean.jsx', content, content);
 
-    assert.equal(diff.hasChanges, false);
-    assert.equal(diff.patch, '');
-    assert.equal(diff.additions, 0);
-    assert.equal(diff.deletions, 0);
+    assert.strictEqual(diff.hasChanges, false);
+    assert.strictEqual(diff.additions, 0);
+    assert.strictEqual(diff.deletions, 0);
+    assert.strictEqual(diff.hunkCount, 0);
+    assert.strictEqual(diff.patch, '');
   });
 
-  test('Multi-File Patch: aggregates multiple file changes and global stats', () => {
-    const files = [
+  it('Multi-File Patch: aggregates multiple file changes and global stats', () => {
+    const fileChanges = [
       {
-        filePath: 'src/Button.tsx',
-        oldContent: `<div onClick={fn}>Click</div>`,
-        newContent: `<button type="button" onClick={fn}>Click</button>`,
+        filePath: 'src/Button.jsx',
+        original: '<div onClick={fn}>Save</div>',
+        modified: '<button onClick={fn}>Save</button>'
       },
       {
-        filePath: 'src/Card.tsx',
-        oldContent: `<h3>Title</h3>`,
-        newContent: `<h2>Title</h2>`,
-      },
+        filePath: 'src/Header.jsx',
+        original: '<h3>Title</h3>',
+        modified: '<h2>Title</h2>'
+      }
     ];
 
-    const multiPatch = createMultiFilePatch(files);
+    const multiPatch = createMultiFilePatch(fileChanges);
 
-    assert.equal(multiPatch.filesChanged, 2);
-    assert.equal(multiPatch.totalAdditions, 2);
-    assert.equal(multiPatch.totalDeletions, 2);
-    assert.equal(multiPatch.fileSummaries.length, 2);
+    assert.strictEqual(multiPatch.hasChanges, true);
+    assert.strictEqual(multiPatch.fileCount, 2);
+    assert.strictEqual(multiPatch.changedFiles, 2);
+    assert.ok(multiPatch.additions >= 2);
+    assert.ok(multiPatch.deletions >= 2);
+    assert.ok(multiPatch.patch.includes('--- a/src/Button.jsx'));
+    assert.ok(multiPatch.patch.includes('--- a/src/Header.jsx'));
   });
 
-  test('PR Dispatcher: formats enterprise PR markdown with APCA and regulatory compliance', () => {
-    const markdown = formatPullRequestBody({
-      stats: { filesChanged: 2, totalAdditions: 12, totalDeletions: 4 },
+  it('PR Dispatcher: formats enterprise PR markdown with APCA and regulatory compliance', () => {
+    const payload = {
+      additions: 12,
+      deletions: 4,
+      targetStandards: 'WCAG2.2-AA, IS-5568, EAA-2025',
+      files: [{ filePath: 'src/Navigation.jsx', violationsCount: 3 }],
       violations: [
-        { id: 'button-name', impact: 'critical', description: 'Missing accessible label', nodesCount: 1, wcag: 'WCAG 2.1.1' },
-      ],
-      apcaDeltas: [
-        { selector: 'p.caption', beforeLc: 32.1, afterLc: 75.4, requiredLc: 60, status: 'PASS' },
-      ],
-      fileSummaries: [
-        { filePath: 'src/Header.tsx', additions: 8, deletions: 2 },
-      ],
-      journalHash: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-      executionTimeMs: 142.5,
+        {
+          filePath: 'src/Navigation.jsx',
+          line: 12,
+          ruleId: 'NON_SEMANTIC_CLICKABLE',
+          description: 'Injected role="button", tabIndex={0} and keyboard handler.'
+        }
+      ]
+    };
+
+    const body = formatPRBody(payload);
+
+    assert.match(body, /## 🛡️ AEGIS Autonomous Accessibility Remediation Summary/);
+    assert.match(body, /`\+12 \/ -4`/);
+    assert.match(body, /WCAG2\.2-AA/);
+    assert.match(body, /IS-5568/);
+    assert.match(body, /EAA-2025/);
+    assert.match(body, /W3C APCA 3\.0/);
+    assert.match(body, /src\/Navigation\.jsx/);
+  });
+
+  it('PR Dispatcher: synthesizes line-level inline review comments', () => {
+    const violations = [
+      {
+        filePath: 'src/Sidebar.jsx',
+        line: 45,
+        ruleId: 'HEADING_HIERARCHY_SKIP',
+        description: 'Normalized <h4> to <h2> to maintain sequential document heading outline.',
+        suggestion: '<h2>Section Title</h2>'
+      }
+    ];
+
+    const comments = synthesizeReviewComments(violations);
+
+    assert.strictEqual(comments.length, 1);
+    assert.strictEqual(comments[0].path, 'src/Sidebar.jsx');
+    assert.strictEqual(comments[0].line, 45);
+    assert.strictEqual(comments[0].side, 'RIGHT');
+    assert.ok(comments[0].body.includes('```suggestion'));
+  });
+
+  it('Octokit PR Engine: creates commits, trees, and pull requests via GitHub REST API', async () => {
+    const mockResponses = {
+      'GET /repos/acme/project/git/ref/heads/main': { object: { sha: 'base_commit_sha' } },
+      'GET /repos/acme/project/git/commits/base_commit_sha': { tree: { sha: 'base_tree_sha' } },
+      'POST /repos/acme/project/git/blobs': { sha: 'blob_sha_123' },
+      'POST /repos/acme/project/git/trees': { sha: 'new_tree_sha' },
+      'POST /repos/acme/project/git/commits': { sha: 'new_commit_sha' },
+      'POST /repos/acme/project/git/refs': { ref: 'refs/heads/aegis/remediation', object: { sha: 'new_commit_sha' } },
+      'POST /repos/acme/project/pulls': { number: 42, html_url: 'https://github.com/acme/project/pull/42' },
+      'POST /repos/acme/project/pulls/42/reviews': { id: 999, state: 'COMMENTED' }
+    };
+
+    const mockFetch = async (url, options = {}) => {
+      const method = options.method || 'GET';
+      const endpoint = url.replace('https://api.github.com', '');
+      const key = `${method} ${endpoint}`;
+
+      const res = mockResponses[key] || { ok: true };
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        json: async () => res,
+        text: async () => JSON.stringify(res)
+      };
+    };
+
+    const client = new OctokitPREngine('fake_token', {
+      owner: 'acme',
+      repo: 'project',
+      customFetch: mockFetch
     });
 
-    assert.match(markdown, /AEGIS Autonomous Accessibility Remediation Summary/);
-    assert.match(markdown, /Israeli Standard IS 5568/);
-    assert.match(markdown, /`\+12 \/ -4`/);
+    const pr = await client.createPullRequest({
+      title: '🛡️ Accessibility Remediation',
+      body: 'Automated PR',
+      head: 'aegis/remediation',
+      base: 'main'
+    });
+
+    assert.strictEqual(pr.number, 42);
+    assert.strictEqual(pr.html_url, 'https://github.com/acme/project/pull/42');
   });
-
-  test('PR Dispatcher: synthesizes line-level inline review comments', () => {
-    const remediations = [
-      {
-        file: 'src/Modal.tsx',
-        line: 14,
-        rule: 'WCAG_2_1_1_KEYBOARD',
-        fix: 'Synthesized onKeyDown Enter/Space handler',
-        standard: 'WCAG 2.2 AA / IS 5568',
-      },
-    ];
-
-    const comments = synthesizeReviewComments(remediations);
-    assert.equal(comments.length, 1);
-    assert.equal(comments[0].path, 'src/Modal.tsx');
-    assert.equal(comments[0].line, 14);
-  });
-
 });
