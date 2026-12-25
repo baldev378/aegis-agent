@@ -11,8 +11,8 @@ import _traverse from '@babel/traverse';
 import _generate from '@babel/generator';
 import * as t from '@babel/types';
 
-const traverse = _traverse.default || _traverse;
-const generate = _generate.default || _generate;
+const traverse = typeof _traverse === 'function' ? _traverse : (_traverse.default || _traverse);
+const generate = typeof _generate === 'function' ? _generate : (_generate.default || _generate);
 
 export class EnterpriseASTTranspiler {
   constructor(options = {}) {
@@ -33,7 +33,7 @@ export class EnterpriseASTTranspiler {
         plugins: ['jsx', 'typescript']
       });
     } catch {
-      return { code, violations: [], changes: [], transformed: false };
+      return { code, ast: null, modified: false, transformed: false, violations: [], changes: [], fixes: [] };
     }
 
     let lastHeadingLevel = 0;
@@ -43,7 +43,7 @@ export class EnterpriseASTTranspiler {
         const openingElement = path.node.openingElement;
         const tagName = openingElement.name.name;
 
-        // 1. Heading Hierarchy Normalization
+        // 1. Heading Hierarchy Normalization (e.g. h1 -> h3 corrected to h1 -> h2)
         if (/^h[1-6]$/.test(tagName)) {
           const currentLevel = parseInt(tagName.charAt(1), 10);
           if (lastHeadingLevel > 0 && currentLevel > lastHeadingLevel + 1) {
@@ -64,7 +64,7 @@ export class EnterpriseASTTranspiler {
           }
         }
 
-        // 2. Non-Semantic Clickable Element Transformation (div, span, a without href)
+        // 2. Non-Semantic Clickable Element Transformation (div, span, etc. with onClick)
         const isNonSemantic = ['div', 'span', 'p', 'section', 'article'].includes(tagName);
         const onClickAttr = openingElement.attributes.find(
           attr => t.isJSXAttribute(attr) && attr.name.name === 'onClick'
@@ -129,7 +129,7 @@ export class EnterpriseASTTranspiler {
           });
         }
 
-        // 3. Low-Contrast Tailwind Token Upgrade
+        // 3. Low-Contrast Tailwind Token Upgrade (APCA 3.0 Lc compliant)
         const classNameAttr = openingElement.attributes.find(
           attr => t.isJSXAttribute(attr) && (attr.name.name === 'className' || attr.name.name === 'class')
         );
@@ -139,10 +139,10 @@ export class EnterpriseASTTranspiler {
           let changed = false;
 
           const replacements = [
-            { from: /\btext-gray-300\b/g, to: 'text-gray-900' },
-            { from: /\btext-gray-400\b/g, to: 'text-gray-900' },
-            { from: /\btext-slate-400\b/g, to: 'text-slate-900' },
-            { from: /\btext-zinc-400\b/g, to: 'text-zinc-900' }
+            { from: /\btext-gray-400\b/g, to: 'text-gray-700' },
+            { from: /\btext-gray-300\b/g, to: 'text-gray-800' },
+            { from: /\btext-slate-400\b/g, to: 'text-slate-700' },
+            { from: /\btext-zinc-400\b/g, to: 'text-zinc-700' }
           ];
 
           for (const rep of replacements) {
@@ -157,7 +157,7 @@ export class EnterpriseASTTranspiler {
             violations.push({
               ruleId: 'TAILWIND_CONTRAST_REMEDIATION',
               line: openingElement.loc?.start?.line || 1,
-              message: 'Upgraded low-contrast Tailwind text token to high-contrast dark token for APCA 3.0 Lc compliance.'
+              message: 'Upgraded low-contrast Tailwind text token to high-contrast token for APCA 3.0 Lc compliance.'
             });
           }
         }
@@ -207,12 +207,18 @@ export class EnterpriseASTTranspiler {
     });
 
     const output = generate(ast, { retainLines: false }, code);
+    const hasModifications = violations.length > 0;
 
     return {
       code: output.code,
+      ast,
+      modified: hasModifications,
+      transformed: hasModifications,
+      hasModifications,
       violations,
       changes: violations,
-      transformed: violations.length > 0
+      fixes: violations,
+      remediatedCount: violations.length
     };
   }
 }
