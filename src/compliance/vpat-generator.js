@@ -7,9 +7,6 @@
 import crypto from 'node:crypto';
 
 export class VPATGenerator {
-  /**
-   * Official WCAG 2.2 AA / Revised Section 508 Success Criteria Definition Table
-   */
   static WCAG_CRITERIA_TABLE = [
     { id: '1.1.1', name: 'Non-text Content', level: 'A', principle: 'Perceivable' },
     { id: '1.2.1', name: 'Audio-only and Video-only (Prerecorded)', level: 'A', principle: 'Perceivable' },
@@ -73,10 +70,8 @@ export class VPATGenerator {
     ];
 
     const violations = auditData.violations || [];
-    const remediatedCount = auditData.remediatedCount ?? violations.length;
     const unresolvedViolations = auditData.unresolvedViolations || [];
 
-    // Map criteria to conformance levels
     const criteriaEvaluations = this.WCAG_CRITERIA_TABLE.map(criterion => {
       const activeUnresolved = unresolvedViolations.filter(v => v.wcagCriteria === criterion.id || v.ruleId?.includes(criterion.id));
       const activeRemediated = violations.filter(v => v.wcagCriteria === criterion.id || v.ruleId?.includes(criterion.id));
@@ -93,9 +88,9 @@ export class VPATGenerator {
       } else if (criterion.id === '1.4.3') {
         remarks = 'Complies via W3C APCA 3.0 photopic ocular contrast ($L^c \\ge 60$ normal, $L^c \\ge 45$ large).';
       } else if (criterion.id === '2.5.8') {
-        remarks = 'Complies via 2D Euclidean spatial collision analysis ($\ge 24\\times 24$px bounding box).';
+        remarks = 'Complies via 2D Euclidean spatial collision analysis (>= 24x24px bounding box).';
       } else if (criterion.id === '2.4.3') {
-        remarks = 'Focus sequence validated via Kendall’s Tau ($\\tau \\ge 0.95$) DOM vs visual reading order.';
+        remarks = 'Focus sequence validated via Kendall’s Tau (tau >= 0.95) DOM vs visual reading order.';
       }
 
       return {
@@ -109,7 +104,6 @@ export class VPATGenerator {
     const supportingCriteria = criteriaEvaluations.filter(c => c.conformanceLevel === 'Supports').length;
     const complianceScore = Math.round((supportingCriteria / totalCriteria) * 100);
 
-    // Tamper-evident checksum
     const rawPayload = JSON.stringify({ productName, reportDate, criteriaEvaluations, complianceScore });
     const digitalSignature = crypto.createHash('sha256').update(rawPayload).digest('hex');
 
