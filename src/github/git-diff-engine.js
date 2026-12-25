@@ -2,14 +2,11 @@
  * src/github/git-diff-engine.js
  * ------------------------------------------------------------------
  * Enterprise Unified Git Diff & Patch Generation Engine.
- * Computes Myers / LCS diff matrix, hunk headers, and edit scripts.
+ * Computes Myers / LCS diff matrix, hunk headers, stats, and edit scripts.
  * ------------------------------------------------------------------
  */
 
 export class GitDiffEngine {
-  /**
-   * Computes the Longest Common Subsequence (LCS) matrix between two token arrays.
-   */
   static computeLCSMatrix(tokensA, tokensB) {
     const m = tokensA.length;
     const n = tokensB.length;
@@ -27,9 +24,6 @@ export class GitDiffEngine {
     return matrix;
   }
 
-  /**
-   * Backtracks through LCS matrix to extract linear edit operations.
-   */
   static backtrackLCS(matrix, tokensA, tokensB, i, j) {
     const edits = [];
     let currI = i;
@@ -51,12 +45,15 @@ export class GitDiffEngine {
     return edits;
   }
 
-  /**
-   * Generates a standard Unified Diff (POSIX patch) format with hunks.
-   */
   static createUnifiedDiff(originalContent = '', modifiedContent = '', filePath = 'component.jsx', contextLines = 3) {
     if (originalContent === modifiedContent) {
-      return '';
+      return {
+        patch: '',
+        hasChanges: false,
+        filePath,
+        stats: { additions: 0, deletions: 0, changes: 0 },
+        toString() { return ''; }
+      };
     }
 
     const linesA = originalContent.split(/\r?\n/);
@@ -67,12 +64,17 @@ export class GitDiffEngine {
 
     const hunks = [];
     let currentHunk = null;
+    let additions = 0;
+    let deletions = 0;
 
     for (let idx = 0; idx < edits.length; idx++) {
       const edit = edits[idx];
       const isChange = edit.type !== 'equal';
 
       if (isChange) {
+        if (edit.type === 'add') additions++;
+        if (edit.type === 'remove') deletions++;
+
         if (!currentHunk) {
           const startContext = Math.max(0, idx - contextLines);
           currentHunk = {
@@ -98,10 +100,16 @@ export class GitDiffEngine {
     }
 
     if (hunks.length === 0) {
-      return '';
+      return {
+        patch: '',
+        hasChanges: false,
+        filePath,
+        stats: { additions: 0, deletions: 0, changes: 0 },
+        toString() { return ''; }
+      };
     }
 
-    let diff = `--- a/${filePath}\n+++ b/${filePath}\n`;
+    let patch = `--- a/${filePath}\n+++ b/${filePath}\n`;
 
     for (const hunk of hunks) {
       let oldCount = 0;
@@ -118,42 +126,68 @@ export class GitDiffEngine {
         }
       }
 
-      diff += `@@ -${hunk.oldStart},${oldCount} +${hunk.newStart},${newCount} @@\n`;
+      patch += `@@ -${hunk.oldStart},${oldCount} +${hunk.newStart},${newCount} @@\n`;
 
       for (const e of hunk.edits) {
         if (e.type === 'equal') {
-          diff += ` ${e.value}\n`;
+          patch += ` ${e.value}\n`;
         } else if (e.type === 'remove') {
-          diff += `-${e.value}\n`;
+          patch += `-${e.value}\n`;
         } else if (e.type === 'add') {
-          diff += `+${e.value}\n`;
+          patch += `+${e.value}\n`;
         }
       }
     }
 
-    return diff.trimEnd();
+    const trimmedPatch = patch.trimEnd();
+
+    return {
+      patch: trimmedPatch,
+      hasChanges: true,
+      filePath,
+      stats: { additions, deletions, changes: additions + deletions },
+      toString() { return trimmedPatch; }
+    };
   }
 
-  static generateUnifiedDiff(originalContent = '', modifiedContent = '', filePath = 'component.jsx', contextLines = 3) {
+  static generateUnifiedDiff(originalContent, modifiedContent, filePath, contextLines) {
     return this.createUnifiedDiff(originalContent, modifiedContent, filePath, contextLines);
   }
 
-  /**
-   * Generates a multi-file unified patch.
-   */
   static createMultiFilePatch(fileChanges = []) {
-    return fileChanges
-      .map(change => this.createUnifiedDiff(change.original || change.originalCode, change.modified || change.remediatedCode, change.filePath || change.file))
-      .filter(Boolean)
-      .join('\n\n');
+    const fileResults = fileChanges.map(change => {
+      const orig = change.original || change.originalCode || '';
+      const mod = change.modified || change.remediatedCode || '';
+      const fp = change.filePath || change.file || 'file.jsx';
+      return this.createUnifiedDiff(orig, mod, fp);
+    });
+
+    const activePatches = fileResults.filter(r => r.hasChanges);
+    const combinedPatch = activePatches.map(r => r.patch).join('\n\n');
+
+    let totalAdditions = 0;
+    let totalDeletions = 0;
+
+    for (const r of fileResults) {
+      totalAdditions += r.stats.additions;
+      totalDeletions += r.stats.deletions;
+    }
+
+    return {
+      patch: combinedPatch,
+      hasChanges: activePatches.length > 0,
+      fileCount: fileChanges.length,
+      files: fileResults,
+      stats: { additions: totalAdditions, deletions: totalDeletions, changes: totalAdditions + totalDeletions },
+      toString() { return combinedPatch; }
+    };
   }
 
-  static generateMultiFilePatch(fileChanges = []) {
+  static generateMultiFilePatch(fileChanges) {
     return this.createMultiFilePatch(fileChanges);
   }
 }
 
-// Named exports for backward compatibility across all test suites
 export const createUnifiedDiff = GitDiffEngine.createUnifiedDiff.bind(GitDiffEngine);
 export const generateUnifiedDiff = GitDiffEngine.createUnifiedDiff.bind(GitDiffEngine);
 export const createMultiFilePatch = GitDiffEngine.createMultiFilePatch.bind(GitDiffEngine);
