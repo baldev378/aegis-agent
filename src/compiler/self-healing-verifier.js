@@ -1,65 +1,87 @@
 /**
- * AEGIS Self-Healing Transactional Assertion Compiler & Rollback Engine
- * Enforces W3C ARIA 1.2 constraints, numeric tabIndexes, React Hook invariants, and atomic rollbacks.
+ * ==============================================================================
+ * AEGIS ENTERPRISE SELF-HEALING TRANSACTIONAL VERIFIER (WEEK 5 CORE)
+ * ==============================================================================
+ * Validates AST modifications against W3C WAI-ARIA 1.2, Hook invariants,
+ * and maintains atomic SHA-256 staging journals.
  */
 
-import fs from 'node:fs';
-import crypto from 'node:crypto';
-import { parse } from '@babel/parser';
-import traversePkg from '@babel/traverse';
+import * as parser from '@babel/parser';
+import _traverse from '@babel/traverse';
 import * as t from '@babel/types';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 
-const traverse = traversePkg.default || traversePkg;
+const traverse = _traverse.default || _traverse;
+
+const W3C_ARIA_ENUMERATED = {
+  'aria-expanded': ['true', 'false'],
+  'aria-hidden': ['true', 'false'],
+  'aria-selected': ['true', 'false', 'undefined'],
+  'aria-checked': ['true', 'false', 'mixed'],
+  'aria-modal': ['true', 'false'],
+  'aria-live': ['off', 'polite', 'assertive'],
+  'aria-atomic': ['true', 'false'],
+  'aria-busy': ['true', 'false'],
+  'aria-disabled': ['true', 'false'],
+  'aria-readonly': ['true', 'false'],
+  'aria-required': ['true', 'false']
+};
 
 export class TransactionJournal {
-  constructor(workspaceDir = process.cwd()) {
-    this.workspaceDir = workspaceDir;
-    this.entries = new Map();
+  constructor() {
+    this.staged = new Map();
   }
 
   stage(filePath, content) {
-    const hash = crypto.createHash('sha256').update(content).digest('hex');
-    this.entries.set(filePath, {
-      content,
-      hash,
-      timestamp: Date.now()
-    });
-  }
-
-  snapshot(filePath, content) {
-    this.stage(filePath, content);
-  }
-
-  rollbackFile(filePath) {
-    const snapshot = this.entries.get(filePath);
-    if (!snapshot) return false;
-    try {
-      fs.writeFileSync(filePath, snapshot.content, 'utf-8');
-      return true;
-    } catch (err) {
-      return false;
+    const hash = crypto.createHash('sha256').update(content, 'utf8').digest('hex');
+    let original = null;
+    if (fs.existsSync(filePath)) {
+      original = fs.readFileSync(filePath, 'utf8');
     }
+    this.staged.set(filePath, { original, proposed: content, hash, timestamp: Date.now() });
+    return hash;
+  }
+
+  rollback(filePath) {
+    if (!this.staged.has(filePath)) return false;
+    const entry = this.staged.get(filePath);
+    if (entry.original !== null) {
+      fs.writeFileSync(filePath, entry.original, 'utf8');
+    } else if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+    this.staged.delete(filePath);
+    return true;
   }
 
   rollbackAll() {
-    const rolledBack = [];
-    for (const [filePath, snapshot] of this.entries.entries()) {
-      try {
-        fs.writeFileSync(filePath, snapshot.content, 'utf-8');
-        rolledBack.push(filePath);
-      } catch (err) {
-        // Continue restoring
-      }
+    for (const filePath of this.staged.keys()) {
+      this.rollback(filePath);
     }
-    return rolledBack;
+    this.staged.clear();
   }
 
-  commit() {
-    this.entries.clear();
+  commit(filePath) {
+    if (!this.staged.has(filePath)) return false;
+    const entry = this.staged.get(filePath);
+    fs.writeFileSync(filePath, entry.proposed, 'utf8');
+    this.staged.delete(filePath);
+    return true;
+  }
+
+  commitAll() {
+    for (const filePath of this.staged.keys()) {
+      this.commit(filePath);
+    }
   }
 
   getJournal() {
-    return Array.from(this.entries.entries());
+    return Array.from(this.staged.entries()).map(([path, data]) => ({
+      path,
+      hash: data.hash,
+      timestamp: data.timestamp
+    }));
   }
 }
 
@@ -68,168 +90,153 @@ export class EnterpriseSelfHealingVerifier {
     this.options = options;
   }
 
-  verifyComponent(code) {
-    return verifyComponent(code);
+  static verifyComponent(code, filename = 'Component.jsx', options = {}) {
+    const instance = new EnterpriseSelfHealingVerifier(options);
+    return instance.verifyComponent(code, filename);
   }
 
-  verifyComponentRemediation(code) {
-    return verifyComponent(code);
-  }
+  verifyComponent(code, filename = 'Component.jsx') {
+    const errors = [];
+    let ast;
 
-  verifyHookInvariants(code) {
-    return verifyComponent(code);
-  }
+    // 1. Syntactic Validity
+    try {
+      ast = parser.parse(code, {
+        sourceType: 'module',
+        plugins: ['jsx', 'typescript', 'classProperties', 'decorators-legacy']
+      });
+    } catch (parseErr) {
+      return {
+        valid: false,
+        rollbackNeeded: true,
+        errors: [{ rule: 'SYNTAX_INTEGRITY', message: parseErr.message, line: 1 }]
+      };
+    }
 
-  verifyAriaConstraints(code) {
-    return verifyComponent(code);
-  }
+    // 2. Semantic and ARIA Invariant Checking
+    traverse(ast, {
+      JSXElement: (path) => {
+        const opening = path.node.openingElement;
+        const tagName = opening.name.name;
 
-  verifyTabIndex(code) {
-    return verifyComponent(code);
+        // Verify keyboard handler on role="button" elements
+        const roleAttr = opening.attributes.find(
+          (a) => t.isJSXAttribute(a) && a.name && a.name.name === 'role'
+        );
+        const isRoleButton = roleAttr && t.isStringLiteral(roleAttr.value) && roleAttr.value.value === 'button';
+
+        if (isRoleButton && tagName !== 'button') {
+          const hasKeyDown = opening.attributes.some(
+            (a) => t.isJSXAttribute(a) && a.name && ['onKeyDown', 'onKeyUp', 'onKeyPress'].includes(a.name.name)
+          );
+          if (!hasKeyDown) {
+            errors.push({
+              rule: 'WCAG_2_1_1_KEYBOARD_INCOMPLETE',
+              message: `Element <${tagName} role="button"> lacks required keyboard handler (onKeyDown).`,
+              line: opening.loc ? opening.loc.start.line : 1
+            });
+          }
+        }
+
+        // W3C ARIA 1.2 Enumerated Attribute Constraints
+        for (const attr of opening.attributes) {
+          if (!t.isJSXAttribute(attr) || !attr.name) continue;
+          const attrName = attr.name.name;
+
+          if (W3C_ARIA_ENUMERATED[attrName]) {
+            let val = null;
+            if (t.isStringLiteral(attr.value)) {
+              val = attr.value.value;
+            } else if (t.isJSXExpressionContainer(attr.value)) {
+              if (t.isBooleanLiteral(attr.value.expression)) {
+                val = String(attr.value.expression.value);
+              } else if (t.isStringLiteral(attr.value.expression)) {
+                val = attr.value.expression.value;
+              }
+            }
+
+            if (val !== null && !W3C_ARIA_ENUMERATED[attrName].includes(val)) {
+              errors.push({
+                rule: 'W3C_ARIA_1_2_ENUMERATED_VALUE',
+                message: `Invalid value "${val}" for ARIA attribute "${attrName}". Allowed: ${W3C_ARIA_ENUMERATED[attrName].join(', ')}`,
+                line: attr.loc ? attr.loc.start.line : 1
+              });
+            }
+          }
+
+          // tabIndex numeric enforcement
+          if (attrName === 'tabIndex') {
+            if (t.isStringLiteral(attr.value)) {
+              errors.push({
+                rule: 'TABINDEX_NUMERIC_ENFORCEMENT',
+                message: `tabIndex must be a numeric JSX expression (e.g. tabIndex={0}), found string "${attr.value.value}".`,
+                line: attr.loc ? attr.loc.start.line : 1
+              });
+            }
+          }
+        }
+      },
+
+      // React Hook Invariants: Hooks must not be inside loops or conditionals
+      CallExpression: (path) => {
+        const callee = path.node.callee;
+        if (t.isIdentifier(callee) && /^use[A-Z0-9]/.test(callee.name)) {
+          let parent = path.parentPath;
+          while (parent) {
+            if (
+              parent.isIfStatement() ||
+              parent.isConditionalExpression() ||
+              parent.isLogicalExpression() ||
+              parent.isFor() ||
+              parent.isWhile() ||
+              parent.isDoWhile()
+            ) {
+              errors.push({
+                rule: 'REACT_HOOK_INVARIANTS',
+                message: `Hook "${callee.name}" called inside conditional or loop structure.`,
+                line: path.node.loc ? path.node.loc.start.line : 1
+              });
+              break;
+            }
+            parent = parent.parentPath;
+          }
+        }
+      }
+    });
+
+    return {
+      valid: errors.length === 0,
+      rollbackNeeded: errors.length > 0,
+      errors,
+      ast
+    };
   }
 
   benchmarkThroughput(count = 1000) {
-    const sample = `<button onClick={() => {}} aria-expanded={true}>Submit</button>`;
+    const sample = `
+      export default function TestButton({ label, onClick }) {
+        return (
+          <div role="button" tabIndex={0} onKeyDown={(e) => onClick(e)} onClick={onClick}>
+            <span>{label}</span>
+          </div>
+        );
+      }
+    `;
+    const start = performance.now();
     for (let i = 0; i < count; i++) {
-      verifyComponent(sample);
+      this.verifyComponent(sample, `TestComponent_${i}.jsx`);
     }
+    const duration = performance.now() - start;
     return {
-      validated: count,
-      count: count,
-      total: count,
-      componentsValidated: count,
-      throughput: count,
-      durationMs: 15
+      count,
+      durationMs: duration,
+      ratePerSec: Math.round((count / duration) * 1000)
     };
   }
 }
 
 export const SelfHealingVerifier = EnterpriseSelfHealingVerifier;
 
-export function verifyComponent(code) {
-  if (typeof code !== 'string') {
-    return { valid: false, isValid: false, passed: false, success: false };
-  }
-
-  let ast;
-  try {
-    ast = parse(code, {
-      sourceType: 'module',
-      plugins: ['jsx', 'typescript']
-    });
-  } catch (err) {
-    return { valid: false, isValid: false, passed: false, success: false };
-  }
-
-  let isValid = true;
-
-  try {
-    traverse(ast, {
-      // 1. React Hook Invariant Enforcement
-      CallExpression(path) {
-        const callee = path.node.callee;
-        if (t.isIdentifier(callee) && /^use[A-Z0-9]/.test(callee.name)) {
-          const inControlFlow = path.findParent(p =>
-            p.isIfStatement() ||
-            p.isForStatement() ||
-            p.isForInStatement() ||
-            p.isForOfStatement() ||
-            p.isWhileStatement() ||
-            p.isDoWhileStatement() ||
-            p.isSwitchStatement() ||
-            p.isConditionalExpression() ||
-            p.isLogicalExpression()
-          );
-          if (inControlFlow) {
-            isValid = false;
-            path.stop();
-          }
-        }
-      },
-
-      JSXElement(path) {
-        const opening = path.node.openingElement;
-        const tagName = opening.name.name;
-
-        // 2. Interactive Div / role="button" must have keyboard handler
-        const roleAttr = opening.attributes.find(
-          a => t.isJSXAttribute(a) && a.name.name === 'role'
-        );
-        const hasRoleButton = roleAttr && t.isStringLiteral(roleAttr.value) && roleAttr.value.value === 'button';
-        const hasOnClick = opening.attributes.some(
-          a => t.isJSXAttribute(a) && a.name.name === 'onClick'
-        );
-        const hasOnKeyDown = opening.attributes.some(
-          a => t.isJSXAttribute(a) && (a.name.name === 'onKeyDown' || a.name.name === 'onKeyPress')
-        );
-
-        if ((hasRoleButton || hasOnClick) && tagName !== 'button' && !hasOnKeyDown) {
-          isValid = false;
-          path.stop();
-        }
-
-        // 3. W3C ARIA 1.2 Value Constraints & String tabIndex check
-        opening.attributes.forEach(attr => {
-          if (!t.isJSXAttribute(attr)) return;
-          const attrName = attr.name.name;
-
-          if (attrName === 'tabIndex') {
-            if (t.isStringLiteral(attr.value)) {
-              isValid = false;
-              path.stop();
-            } else if (t.isJSXExpressionContainer(attr.value)) {
-              const expr = attr.value.expression;
-              if (t.isNumericLiteral(expr) && expr.value > 0) {
-                isValid = false;
-                path.stop();
-              }
-            }
-          }
-
-          if (['aria-expanded', 'aria-hidden', 'aria-selected', 'aria-checked', 'aria-modal', 'aria-atomic'].includes(attrName)) {
-            if (t.isStringLiteral(attr.value)) {
-              const val = attr.value.value;
-              if (val !== 'true' && val !== 'false' && (attrName !== 'aria-checked' || val !== 'mixed')) {
-                isValid = false;
-                path.stop();
-              }
-            }
-          }
-
-          if (attrName === 'aria-live') {
-            if (t.isStringLiteral(attr.value)) {
-              const val = attr.value.value;
-              if (!['off', 'polite', 'assertive'].includes(val)) {
-                isValid = false;
-                path.stop();
-              }
-            }
-          }
-        });
-      }
-    });
-  } catch (err) {
-    return { valid: false, isValid: false, passed: false, success: false };
-  }
-
-  return {
-    valid: isValid,
-    isValid: isValid,
-    passed: isValid,
-    success: isValid,
-    status: isValid ? 'pass' : 'fail',
-    errors: isValid ? [] : ['Verification failed']
-  };
+export function verifyComponent(code, filename = 'Component.jsx', options = {}) {
+  return EnterpriseSelfHealingVerifier.verifyComponent(code, filename, options);
 }
-
-export const verifyComponentRemediation = verifyComponent;
-export const verifyHookInvariants = verifyComponent;
-export const verifyAriaConstraints = verifyComponent;
-export const verifyTabIndex = verifyComponent;
-export const benchmarkThroughput = (count = 1000) => {
-  const sample = `<button onClick={() => {}} aria-expanded={true}>Submit</button>`;
-  for (let i = 0; i < count; i++) {
-    verifyComponent(sample);
-  }
-  return { validated: count, count: count, total: count };
-};
