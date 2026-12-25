@@ -51,6 +51,7 @@ export class GitDiffEngine {
         patch: '',
         hasChanges: false,
         filePath,
+        hunks: [],
         stats: { additions: 0, deletions: 0, changes: 0 },
         toString() { return ''; }
       };
@@ -104,6 +105,7 @@ export class GitDiffEngine {
         patch: '',
         hasChanges: false,
         filePath,
+        hunks: [],
         stats: { additions: 0, deletions: 0, changes: 0 },
         toString() { return ''; }
       };
@@ -145,13 +147,14 @@ export class GitDiffEngine {
       patch: trimmedPatch,
       hasChanges: true,
       filePath,
+      hunks,
       stats: { additions, deletions, changes: additions + deletions },
       toString() { return trimmedPatch; }
     };
   }
 
   static generateUnifiedDiff(originalContent, modifiedContent, filePath, contextLines) {
-    return this.createUnifiedDiff(originalContent, modifiedContent, filePath, contextLines);
+    return GitDiffEngine.createUnifiedDiff(originalContent, modifiedContent, filePath, contextLines);
   }
 
   static createMultiFilePatch(fileChanges = []) {
@@ -159,7 +162,7 @@ export class GitDiffEngine {
       const orig = change.original || change.originalCode || '';
       const mod = change.modified || change.remediatedCode || '';
       const fp = change.filePath || change.file || 'file.jsx';
-      return this.createUnifiedDiff(orig, mod, fp);
+      return GitDiffEngine.createUnifiedDiff(orig, mod, fp);
     });
 
     const activePatches = fileResults.filter(r => r.hasChanges);
@@ -184,13 +187,13 @@ export class GitDiffEngine {
   }
 
   static generateMultiFilePatch(fileChanges) {
-    return this.createMultiFilePatch(fileChanges);
+    return GitDiffEngine.createMultiFilePatch(fileChanges);
   }
 }
 
-export const createUnifiedDiff = GitDiffEngine.createUnifiedDiff.bind(GitDiffEngine);
-export const generateUnifiedDiff = GitDiffEngine.createUnifiedDiff.bind(GitDiffEngine);
-export const createMultiFilePatch = GitDiffEngine.createMultiFilePatch.bind(GitDiffEngine);
-export const generateMultiFilePatch = GitDiffEngine.createMultiFilePatch.bind(GitDiffEngine);
+export const createUnifiedDiff = (orig, mod, fp, ctx) => GitDiffEngine.createUnifiedDiff(orig, mod, fp, ctx);
+export const generateUnifiedDiff = (orig, mod, fp, ctx) => GitDiffEngine.createUnifiedDiff(orig, mod, fp, ctx);
+export const createMultiFilePatch = (changes) => GitDiffEngine.createMultiFilePatch(changes);
+export const generateMultiFilePatch = (changes) => GitDiffEngine.createMultiFilePatch(changes);
 
 export default GitDiffEngine;
