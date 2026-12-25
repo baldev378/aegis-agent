@@ -54,7 +54,7 @@ export class GitDiffEngine {
   /**
    * Generates a standard Unified Diff (POSIX patch) format with hunks.
    */
-  static generateUnifiedDiff(originalContent = '', modifiedContent = '', filePath = 'component.jsx', contextLines = 3) {
+  static createUnifiedDiff(originalContent = '', modifiedContent = '', filePath = 'component.jsx', contextLines = 3) {
     if (originalContent === modifiedContent) {
       return '';
     }
@@ -65,7 +65,6 @@ export class GitDiffEngine {
     const matrix = this.computeLCSMatrix(linesA, linesB);
     const edits = this.backtrackLCS(matrix, linesA, linesB, linesA.length, linesB.length);
 
-    // Group edits into hunks based on context lines
     const hunks = [];
     let currentHunk = null;
 
@@ -135,19 +134,29 @@ export class GitDiffEngine {
     return diff.trimEnd();
   }
 
+  static generateUnifiedDiff(originalContent = '', modifiedContent = '', filePath = 'component.jsx', contextLines = 3) {
+    return this.createUnifiedDiff(originalContent, modifiedContent, filePath, contextLines);
+  }
+
   /**
    * Generates a multi-file unified patch.
    */
-  static generateMultiFilePatch(fileChanges = []) {
+  static createMultiFilePatch(fileChanges = []) {
     return fileChanges
-      .map(change => this.generateUnifiedDiff(change.original, change.modified, change.filePath))
+      .map(change => this.createUnifiedDiff(change.original || change.originalCode, change.modified || change.remediatedCode, change.filePath || change.file))
       .filter(Boolean)
       .join('\n\n');
   }
+
+  static generateMultiFilePatch(fileChanges = []) {
+    return this.createMultiFilePatch(fileChanges);
+  }
 }
 
-// Standalone function exports for backward compatibility
-export const generateUnifiedDiff = GitDiffEngine.generateUnifiedDiff.bind(GitDiffEngine);
-export const generateMultiFilePatch = GitDiffEngine.generateMultiFilePatch.bind(GitDiffEngine);
+// Named exports for backward compatibility across all test suites
+export const createUnifiedDiff = GitDiffEngine.createUnifiedDiff.bind(GitDiffEngine);
+export const generateUnifiedDiff = GitDiffEngine.createUnifiedDiff.bind(GitDiffEngine);
+export const createMultiFilePatch = GitDiffEngine.createMultiFilePatch.bind(GitDiffEngine);
+export const generateMultiFilePatch = GitDiffEngine.createMultiFilePatch.bind(GitDiffEngine);
 
 export default GitDiffEngine;
