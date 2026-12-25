@@ -15,7 +15,6 @@ export class GitDiffEngine {
     const n = origLines.length;
     const m = modLines.length;
     
-    // DP matrix for LCS
     const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
     for (let i = 0; i < n; i++) {
       for (let j = 0; j < m; j++) {
@@ -27,7 +26,6 @@ export class GitDiffEngine {
       }
     }
 
-    // Backtrack to create edit script
     const edits = [];
     let i = n;
     let j = m;
@@ -81,7 +79,6 @@ export class GitDiffEngine {
     const modLines = modifiedContent.length === 0 ? [] : modifiedContent.split('\n');
     const edits = this.computeLineDiff(origLines, modLines);
 
-    // Identify changed indices
     let totalAdditions = 0;
     let totalDeletions = 0;
     const changeIndices = [];
@@ -129,7 +126,6 @@ export class GitDiffEngine {
     }
     hunkGroups.push(currentGroup);
 
-    // Build hunks
     const hunks = hunkGroups.map(group => {
       const firstChange = group[0];
       const lastChange = group[group.length - 1];
@@ -143,10 +139,7 @@ export class GitDiffEngine {
       let newStart = 1;
       let oldLines = 0;
       let newLines = 0;
-      let foundOldStart = false;
-      let foundNewStart = false;
 
-      // Find line numbers
       for (let e = 0; e < start; e++) {
         if (edits[e].type === 'keep' || edits[e].type === 'delete') oldStart++;
         if (edits[e].type === 'keep' || edits[e].type === 'insert') newStart++;
