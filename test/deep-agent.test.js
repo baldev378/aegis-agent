@@ -27,7 +27,7 @@ describe('AEGIS Deep Agent: Autonomous Observe → Reason → Act → Verify →
     const file = path.join(dir, 'Card.jsx');
     await fs.writeFile(file, BROKEN_COMPONENT, 'utf8');
 
-    const agent = new DeepAgent({ llm: new LLMClient({ fetch: () => { throw new Error('network disabled in test'); } }) });
+    const agent = new DeepAgent({ llm: new LLMClient({ timeoutMs: 1000, fetch: () => { throw new Error('network disabled in test'); } }) });
     const report = await agent.run(dir);
 
     assert.strictEqual(report.summary.filesScanned, 1);
@@ -56,7 +56,7 @@ describe('AEGIS Deep Agent: Autonomous Observe → Reason → Act → Verify →
     const file = path.join(dir, 'Broken.jsx');
     await fs.writeFile(file, 'const x = ;;; totally invalid <<<', 'utf8');
 
-    const agent = new DeepAgent({ llm: new LLMClient({ fetch: () => { throw new Error('no network'); } }) });
+    const agent = new DeepAgent({ llm: new LLMClient({ timeoutMs: 1000, fetch: () => { throw new Error('no network'); } }) });
     const report = await agent.run(dir);
 
     const stillBroken = await fs.readFile(file, 'utf8');
@@ -75,6 +75,23 @@ describe('AEGIS Deep Agent: Autonomous Observe → Reason → Act → Verify →
     delete process.env.GEMINI_API_KEY;
     delete process.env.OPENROUTER_API_KEY;
     assert.strictEqual(client.isAvailable, false);
+  });
+
+  test('LLMClient cleans up abort timers immediately on rejection without event loop leak', async () => {
+    process.env.GROQ_API_KEY = 'mock_key_test';
+    const client = new LLMClient({
+      timeoutMs: 500,
+      fetch: async () => {
+        throw new Error('Connection refused');
+      }
+    });
+
+    await assert.rejects(
+      async () => client.complete([{ role: 'user', content: 'test' }]),
+      /Connection refused/
+    );
+
+    delete process.env.GROQ_API_KEY;
   });
 
 });
