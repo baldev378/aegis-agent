@@ -1,9 +1,6 @@
 import { AegisMasterEngine } from '../index.js';
 import { ZeroVisualDriftGuard } from './zero-drift-guard.js';
 
-/**
- * Enterprise Agency Multi-Repo Fleet Runner
- */
 export class FleetRunner {
   constructor(fleetConfig, options = {}) {
     this.fleetConfig = fleetConfig;
@@ -11,9 +8,6 @@ export class FleetRunner {
     this.driftGuard = new ZeroVisualDriftGuard();
   }
 
-  /**
-   * Executes audit and healing pass on a client repository virtual bundle
-   */
   async processClientRepo(clientId, fileMap = {}) {
     const client = this.fleetConfig.getClient(clientId);
     if (!client) {
@@ -26,8 +20,6 @@ export class FleetRunner {
 
     for (const [filePath, code] of Object.entries(fileMap)) {
       const outcome = await this.engine.auditAndHeal(code, { fileName: filePath });
-
-      // Run Zero Visual Drift Verification
       const driftCheck = this.driftGuard.verifyZeroDrift(code, outcome.finalCode);
 
       if (driftCheck.driftDetected && client.strictVisualLock) {
@@ -61,9 +53,6 @@ export class FleetRunner {
     };
   }
 
-  /**
-   * Runs the entire client fleet
-   */
   async runFleet(fleetFileBundles = {}) {
     const fleetOutcomes = [];
 
