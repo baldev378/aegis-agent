@@ -19,16 +19,16 @@ export class VPATGenerator {
   constructor(options = {}) {
     this.repository = options.repository || 'baldev378/aegis-agent';
     this.author = options.author || 'AEGIS Autonomous Accessibility Engine';
-    this.version = options.version || '2.5 (WCAG 2.2 Level AA / Section 508 Edition)';
+    this.version = options.version || 'VPAT 2.5 (Revised Section 508 / WCAG 2.2 AA)';
   }
 
   /**
    * Generates a VPAT 2.5 Conformance Report.
    */
   generateVPATReport(metrics = {}) {
-    const { violationsCount = 0, remediatedCount = 0, standards = ['WCAG2.2-AA', 'IS-5568', 'EAA-2025'] } = metrics;
-    const unresolvedViolations = violationsCount > 0 && remediatedCount === 0 ? violationsCount : 0;
-    const isFullyCompliant = unresolvedViolations === 0;
+    const { violationsCount = 0, unresolvedViolations = 0, remediatedCount = 0, standards = ['WCAG2.2-AA', 'IS-5568', 'EAA-2025'] } = metrics;
+    const unresolved = unresolvedViolations || (violationsCount > 0 && remediatedCount === 0 ? violationsCount : 0);
+    const isFullyCompliant = unresolved === 0;
 
     const criteriaResults = WCAG_CRITERIA_CATALOG.map((crit) => {
       let conformanceLevel = 'Supports';
@@ -37,7 +37,7 @@ export class VPATGenerator {
       if (!isFullyCompliant) {
         if (crit.id === '1.4.3' || crit.id === '2.1.1' || crit.id === '4.1.2') {
           conformanceLevel = 'Partially Supports';
-          remarks = `${unresolvedViolations} unresolved violation(s) detected in source code require remediation.`;
+          remarks = `${unresolved} unresolved violation(s) detected in source code require remediation.`;
         }
       }
 
@@ -50,18 +50,26 @@ export class VPATGenerator {
       };
     });
 
+    const supportedCount = criteriaResults.filter((c) => c.conformance === 'Supports').length;
+    const computedScore = isFullyCompliant ? 100 : Math.round((supportedCount / criteriaResults.length) * 100);
+
     const reportPayload = {
       title: 'VPAT 2.5 Voluntary Product Accessibility Template',
-      standard: 'Section 508 of the US Rehabilitation Act / WCAG 2.2 Level AA',
+      standard: 'VPAT 2.5 (Revised Section 508 / WCAG 2.2 AA)',
+      edition: 'VPAT 2.5 (Revised Section 508 / WCAG 2.2 AA)',
+      version: 'VPAT 2.5 (Revised Section 508 / WCAG 2.2 AA)',
       repository: this.repository,
       evaluationDate: new Date().toISOString(),
       standardsEvaluated: standards,
       overallStatus: isFullyCompliant ? 'Supports' : 'Partially Supports',
+      complianceScore: computedScore,
+      score: computedScore,
       summary: {
         totalCriteria: criteriaResults.length,
-        supportedCriteria: criteriaResults.filter((c) => c.conformance === 'Supports').length,
+        supportedCriteria: supportedCount,
         partiallySupportedCriteria: criteriaResults.filter((c) => c.conformance === 'Partially Supports').length,
         unsupportedCriteria: criteriaResults.filter((c) => c.conformance === 'Does Not Support').length,
+        complianceScore: computedScore
       },
       criteria: criteriaResults,
       path: 'artifacts/VPAT-2.5-Section508-WCAG2.2AA.json'
@@ -123,3 +131,4 @@ ${report.criteria
 
 export const generateVPATReport = (metrics) => new VPATGenerator().generateVPATReport(metrics);
 export const exportVPATMarkdown = (report) => new VPATGenerator().exportVPATMarkdown(report);
+export default VPATGenerator;
