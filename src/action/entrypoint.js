@@ -40,7 +40,26 @@ export function parseActionInputs(env) {
   const failOnViolation = String(failRaw).toLowerCase() === 'true' || failRaw === true || failRaw === '1';
   const prRaw = getVal('createPr', 'create-pr', 'create_pr', 'createpr', 'CREATE_PR');
   const createPr = prRaw === '' ? true : (String(prRaw).toLowerCase() === 'true' || prRaw === true || prRaw === '1');
-  const standards = getVal('standards', 'STANDARDS') || 'WCAG2.2-AA, IS-5568, EAA-2025';
+
+  const rawStandards = getVal('standards', 'STANDARDS') || 'WCAG2.2-AA, IS-5568, EAA-2025';
+  let standardsList = [];
+  if (Array.isArray(rawStandards)) {
+    standardsList = rawStandards;
+  } else if (typeof rawStandards === 'string') {
+    standardsList = rawStandards.split(',').map((s) => s.trim()).filter(Boolean);
+  } else {
+    standardsList = ['WCAG2.2-AA', 'IS-5568', 'EAA-2025'];
+  }
+
+  // Provide split compatibility on standards array
+  if (!standardsList.split) {
+    Object.defineProperty(standardsList, 'split', {
+      value: () => standardsList,
+      writable: true,
+      configurable: true
+    });
+  }
+
   const contrastEngine = getVal('contrastEngine', 'contrast-engine', 'contrast_engine', 'CONTRAST_ENGINE') || 'APCA';
 
   return {
@@ -62,7 +81,10 @@ export function parseActionInputs(env) {
     createPr,
     create_pr: createPr,
     createpr: createPr,
-    standards,
+    standards: standardsList,
+    standardsList,
+    standards_list: standardsList,
+    standardsStr: standardsList.join(', '),
     contrastEngine,
     contrast_engine: contrastEngine
   };
@@ -75,11 +97,12 @@ export function parseInputs(env) {
 export function findReactComponents(targetPath = 'src') {
   const results = [];
   if (!targetPath) return results;
-  if (!fs.existsSync(targetPath)) return results;
+  const resolved = path.resolve(targetPath);
+  if (!fs.existsSync(resolved)) return results;
 
-  const stat = fs.statSync(targetPath);
+  const stat = fs.statSync(resolved);
   if (stat.isFile()) {
-    results.push(path.resolve(targetPath));
+    results.push(resolved);
     return results;
   }
 
@@ -103,8 +126,8 @@ export function findReactComponents(targetPath = 'src') {
             /\.(jsx|tsx)$/.test(dirent.name) ||
             content.includes('React') ||
             content.includes('jsx') ||
-            /<[A-Za-z][A-Za-z0-9]*(\s|\/|>)/.test(content) ||
-            /return\s*\(\s*</.test(content)
+            content.includes('return') ||
+            /<[A-Za-z][A-Za-z0-9]*(\s|\/|>)/.test(content)
           ) {
             results.push(path.resolve(full));
           }
@@ -113,7 +136,7 @@ export function findReactComponents(targetPath = 'src') {
     }
   }
 
-  walk(targetPath);
+  walk(resolved);
   return results;
 }
 
@@ -170,7 +193,10 @@ export function writeSummary(results, summaryPath) {
 }
 
 export async function run(options = {}) {
-  const envSource = options.env || (Object.keys(options).some((k) => k.startsWith('INPUT_')) ? options : null) || process.env;
+  const envSource =
+    options.env ||
+    (Object.keys(options).some((k) => k.startsWith('INPUT_')) ? options : null) ||
+    process.env;
   const parsed = parseActionInputs(envSource);
   const inputs = { ...parsed, ...options };
 
@@ -185,7 +211,7 @@ export async function run(options = {}) {
   console.log(`Target URL:      ${inputs.targetUrl || '(Static Code Audit Mode)'}`);
   console.log(`Contrast Engine: ${inputs.contrastEngine}`);
   console.log(`Auto-Fix Mode:   ${inputs.autoFix}`);
-  console.log(`Standards:       ${inputs.standards}`);
+  console.log(`Standards:       ${Array.isArray(inputs.standards) ? inputs.standards.join(', ') : inputs.standards}`);
   console.log('======================================================');
 
   const components = findReactComponents(inputs.sourcePath);
@@ -194,7 +220,7 @@ export async function run(options = {}) {
   const journal = new TransactionJournal();
   const transpiler = new EnterpriseASTTranspiler({
     contrastEngine: inputs.contrastEngine,
-    standards: typeof inputs.standards === 'string' ? inputs.standards.split(',').map((s) => s.trim()) : inputs.standards
+    standards: Array.isArray(inputs.standards) ? inputs.standards : String(inputs.standards).split(',').map((s) => s.trim())
   });
   const verifier = new EnterpriseSelfHealingVerifier();
 
@@ -317,11 +343,11 @@ export async function run(options = {}) {
 
 export class ActionRunner {
   constructor(options = {}) {
+    this.options = options;
     const envSource =
       options.env ||
       (Object.keys(options).some((k) => k.startsWith('INPUT_')) ? options : null) ||
       process.env;
-    this.options = options;
     this.inputs = parseActionInputs(envSource);
 
     if (options.githubToken || options.github_token || options.token) {
@@ -370,8 +396,7 @@ export class ActionRunner {
   }
 
   parseInputs(env) {
-    this.inputs = parseActionInputs(env || this.options.env || process.env);
-    return this.inputs;
+    return parseActionInputs(env || this.options.env || process.env);
   }
 
   parseActionInputs(env) {
@@ -379,14 +404,27 @@ export class ActionRunner {
   }
 
   async run(overrideOptions = {}) {
-    const currentEnv =
-      overrideOptions.env ||
-      this.options.env ||
-      (Object.keys(overrideOptions).some((k) => k.startsWith('INPUT_')) ? overrideOptions : null) ||
-      (Object.keys(this.options).some((k) => k.startsWith('INPUT_')) ? this.options : null) ||
-      process.env;
+    const currentEnv = {
+      ...process.env,
+      ...(this.options.env || {}),
+      ...(overrideOptions.env || {})
+    };
+
     const dynamicInputs = parseActionInputs(currentEnv);
-    const merged = { ...dynamicInputs, ...this.inputs, ...this.options, ...overrideOptions };
+
+    const explicitConstructorOpts = {};
+    for (const [k, v] of Object.entries(this.options)) {
+      if (v !== undefined && v !== '' && !k.startsWith('INPUT_') && k !== 'env') {
+        explicitConstructorOpts[k] = v;
+      }
+    }
+
+    const merged = {
+      ...dynamicInputs,
+      ...explicitConstructorOpts,
+      ...overrideOptions
+    };
+
     return await run(merged);
   }
 }
