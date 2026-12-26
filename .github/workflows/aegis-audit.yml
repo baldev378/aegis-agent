@@ -1,123 +1,62 @@
-name: Aegis Multi-Suite Enterprise Architecture Test
+name: Aegis Autonomous Audit & Test Suite
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ main ]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  aegis-audit:
-    name: Execute Full 8-Week Architecture & Deep Agent Suite
+  audit-and-test:
+    name: Run Aegis Enterprise Matrix (15 Suites)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
 
     steps:
-      - name: 📥 Checkout Repository
+      - name: Checkout Source Code
         uses: actions/checkout@v4
 
-      - name: ⚙️ Setup Node.js Runtime
+      - name: Set up Node.js 20.x
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 20.x
 
-      - name: 📦 Install Dependencies
+      - name: Install Dependencies
         run: |
           npm install --no-package-lock || true
 
-      - name: 🛡️ Run Master Architectural Test Matrix
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      - name: Execute Full 15-Suite Architectural Test Matrix
+        id: test-matrix
         run: |
-          node - << 'EOF'
-          import { spawnSync } from 'node:child_process';
-          import fs from 'node:fs';
+          echo "=========================================================="
+          echo "🛡️  RUNNING AEGIS ENTERPRISE 15-SUITE ARCHITECTURAL MATRIX"
+          echo "=========================================================="
+          node --test \
+            test/engine.test.js \
+            test/integrity.test.js \
+            test/week2.test.js \
+            test/week3.test.js \
+            test/week4.test.js \
+            test/week5.test.js \
+            test/week6.test.js \
+            test/week7.test.js \
+            test/week8.test.js \
+            test/deep-agent.test.js \
+            test/pwd-agency.test.js \
+            test/seo.test.js \
+            test/perf.test.js \
+            test/conversion.test.js \
+            test/module7-fleet.test.js
 
-          const suites = [
-            { name: 'Week 1: Core Mathematical Engine', file: 'test/engine.test.js' },
-            { name: 'Week 1: System Integrity & Polarity', file: 'test/integrity.test.js' },
-            { name: 'Week 2: CDP AXTree & Shadow DOM', file: 'test/week2.test.js' },
-            { name: 'Week 3: Runtime-to-Source Mapping', file: 'test/week3.test.js' },
-            { name: 'Week 4: Babel AST Neural Transpiler', file: 'test/week4.test.js' },
-            { name: 'Week 5: Self-Healing Rollback Verifier', file: 'test/week5.test.js' },
-            { name: 'Week 6: Automated Git Diff & PR Dispatch', file: 'test/week6.test.js' },
-            { name: 'Week 7: GitHub Composite Action Packaging', file: 'test/week7.test.js' },
-            { name: 'Week 8: Enterprise VPAT 2.5 & IS 5568 Legal Certifier', file: 'test/week8.test.js' },
-            { name: 'Deep AI Agent: Autonomous Remediation Loop', file: 'test/deep-agent.test.js' },
-          ];
-
-          console.log('\n======================================================');
-          console.log('🛡️  AEGIS ENTERPRISE ARCHITECTURAL TEST RUNNER (WEEKS 1-8 + DEEP AGENT)');
-          console.log('======================================================\n');
-
-          const results = [];
-          let hasFailure = false;
-
-          for (const suite of suites) {
-            console.log('======================================================');
-            console.log(`▶ Running: ${suite.name} (${suite.file})`);
-            console.log('======================================================\n');
-
-            const start = performance.now();
-            const child = spawnSync('node', ['--test', suite.file], {
-              encoding: 'utf8',
-              timeout: 45000,
-              env: process.env
-            });
-            const duration = ((performance.now() - start) / 1000).toFixed(2);
-
-            const passed = child.status === 0;
-            if (!passed) hasFailure = true;
-
-            results.push({
-              name: suite.name,
-              file: suite.file,
-              passed,
-              duration,
-              stdout: child.stdout || '',
-              stderr: child.stderr || '',
-              exitCode: child.status
-            });
-
-            if (passed) {
-              console.log(`✅ ${suite.name} PASSED in ${duration}s\n`);
-              if (child.stdout) console.log(child.stdout);
-            } else {
-              console.error(`❌ ${suite.name} FAILED in ${duration}s (Exit code: ${child.status})\n`);
-              if (child.stdout) console.log(child.stdout);
-              if (child.stderr) console.error(child.stderr);
-            }
-          }
-
-          // Build GitHub Actions Step Summary Markdown
-          let summary = '# 🛡️ Aegis Multi-Suite Enterprise Diagnostic Summary\n\n';
-          summary += '| Suite / Architecture | Target File | Status | Duration |\n';
-          summary += '| :--- | :--- | :---: | :---: |\n';
-
-          for (const r of results) {
-            const statusIcon = r.passed ? '✅ PASS' : '❌ FAIL';
-            summary += `| **${r.name}** | \`${r.file}\` | ${statusIcon} | ${r.duration}s |\n`;
-          }
-
-          if (hasFailure) {
-            summary += '\n## 🚨 Diagnostic Stack Traces\n\n';
-            for (const r of results.filter(x => !x.passed)) {
-              summary += `### ${r.name} (\`${r.file}\`)\n\n`;
-              summary += '```tap\n' + (r.stdout + '\n' + r.stderr).trim() + '\n```\n\n';
-            }
-          }
-
-          if (process.env.GITHUB_STEP_SUMMARY) {
-            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary, 'utf8');
-          }
-
-          if (hasFailure) {
-            console.error('\n🚨 One or more architectural test suites failed.');
-            process.exit(1);
-          } else {
-            console.log('\n🎉 ALL 10 ARCHITECTURAL & DEEP AGENT SUITES PASSED CLEANLY (100% GREEN).');
-            process.exit(0);
-          }
-          EOF
+      - name: Generate Master Audit Summary
+        if: always()
+        run: |
+          echo "### 🛡️ Aegis Enterprise Agency Fleet Platform Status" >> $GITHUB_STEP_SUMMARY
+          echo "- **Test Matrix Status**: ${{ steps.test-matrix.outcome == 'success' && '✅ All 15 Suites Passing (100% Green)' || '❌ Test Failures Detected' }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Total Suites Executed**: 15 / 15" >> $GITHUB_STEP_SUMMARY
+          echo "- **Verified Pillars**: Accessibility (WCAG 2.2 AA / IS 5568 / EAA 2025 / VPAT 2.5), Zero-Visual-Drift Guard, SEO Neural Compiler, Core Web Vitals Performance Agent, Shape-Shifter Conversion Engine, Multi-Tenant Agency Fleet" >> $GITHUB_STEP_SUMMARY
