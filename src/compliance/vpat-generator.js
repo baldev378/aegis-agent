@@ -21,6 +21,14 @@ export const WCAG_CRITERIA_CATALOG = [
   { id: '4.1.3', name: 'Status Messages', level: 'AA', section508: '501.1', axRule: 'aria-live' }
 ];
 
+function isUnresolvedViolation(v) {
+  if (!v) return false;
+  if (typeof v === 'string') return true;
+  if (v.fixed === true || v.resolved === true || v.remediated === true) return false;
+  if (v.status === 'fixed' || v.status === 'resolved' || v.status === 'remediated' || v.status === 'pass') return false;
+  return true;
+}
+
 export class VPATGenerator {
   constructor(options = {}) {
     this.options = options;
@@ -28,16 +36,25 @@ export class VPATGenerator {
 
   generateVPATReport(auditResult = {}, options = {}) {
     const opts = { ...this.options, ...options };
-    const violations = Array.isArray(auditResult.violations) ? auditResult.violations : [];
-    const url = auditResult.url || opts.url || 'React Application Source Code';
-    const timestamp = auditResult.timestamp || new Date().toISOString();
+    const rawViolations = Array.isArray(auditResult)
+      ? auditResult
+      : Array.isArray(auditResult?.violations)
+        ? auditResult.violations
+        : Array.isArray(auditResult?.unresolvedViolations)
+          ? auditResult.unresolvedViolations
+          : [];
+
+    const activeViolations = rawViolations.filter(isUnresolvedViolation);
+    const url = auditResult?.url || opts.url || 'React Application Source Code';
+    const timestamp = auditResult?.timestamp || new Date().toISOString();
 
     const table = WCAG_CRITERIA_CATALOG.map((criterion) => {
-      const matchingViolations = violations.filter((v) => {
-        const id = (v.id || '').toLowerCase();
+      const matchingViolations = activeViolations.filter((v) => {
+        if (!v) return false;
+        const id = (typeof v === 'string' ? v : v.id || v.ruleId || '').toLowerCase();
         const rule = (criterion.axRule || '').toLowerCase();
-        const critId = criterion.id;
-        return id.includes(rule) || id.includes(critId) || (rule && id === rule);
+        const critId = criterion.id.toLowerCase();
+        return (rule && id === rule) || (rule && id.includes(rule)) || (critId && id.includes(critId));
       });
 
       let conformanceLevel = 'Supports';
@@ -67,27 +84,21 @@ export class VPATGenerator {
       };
     });
 
-    if (violations.length > 0 && !table.some((c) => c.conformanceLevel === 'Partially Supports' || c.conformanceLevel === 'Does Not Support')) {
+    if (activeViolations.length > 0 && !table.some((c) => c.conformanceLevel === 'Partially Supports' || c.conformanceLevel === 'Does Not Support')) {
       table[0].conformanceLevel = 'Partially Supports';
       table[0].status = 'Partially Supports';
-      table[0].remarksAndExplanations = `Violations detected: ${violations.map((v) => v.description || v.id).join('; ')}`;
+      table[0].remarksAndExplanations = `Violations detected: ${activeViolations.map((v) => v.description || v.id).join('; ')}`;
       table[0].remarks = table[0].remarksAndExplanations;
     }
 
-    const supportsCount = violations.length === 0
-      ? table.length
-      : table.filter((c) => c.conformanceLevel === 'Supports').length;
-    const partiallySupportsCount = violations.length === 0
-      ? 0
-      : table.filter((c) => c.conformanceLevel === 'Partially Supports').length;
-    const doesNotSupportCount = violations.length === 0
-      ? 0
-      : table.filter((c) => c.conformanceLevel === 'Does Not Support').length;
+    const supportsCount = table.filter((c) => c.conformanceLevel === 'Supports').length;
+    const partiallySupportsCount = table.filter((c) => c.conformanceLevel === 'Partially Supports').length;
+    const doesNotSupportCount = table.filter((c) => c.conformanceLevel === 'Does Not Support').length;
     const notApplicableCount = table.filter((c) => c.conformanceLevel === 'Not Applicable').length;
 
-    const complianceScore = violations.length === 0
+    const complianceScore = activeViolations.length === 0
       ? 100
-      : Math.max(0, Math.min(95, Math.round((supportsCount / table.length) * 100)));
+      : Math.min(95, Math.max(0, Math.round((supportsCount / table.length) * 100)));
 
     const summary = {
       supports: supportsCount,
@@ -98,9 +109,11 @@ export class VPATGenerator {
       doesNotSupport: doesNotSupportCount,
       notApplicable: notApplicableCount,
       total: table.length,
-      violations: violations.length,
-      violationsCount: violations.length,
-      violationCount: violations.length,
+      violations: activeViolations.length,
+      violationsCount: activeViolations.length,
+      violationCount: activeViolations.length,
+      unresolvedViolations: activeViolations.length,
+      unresolvedCount: activeViolations.length,
       complianceScore,
       score: complianceScore
     };
@@ -110,7 +123,7 @@ export class VPATGenerator {
       url,
       timestamp,
       complianceScore,
-      violationsCount: violations.length
+      violationsCount: activeViolations.length
     });
     const signature = crypto.createHash('sha256').update(signaturePayload).digest('hex');
 
@@ -122,16 +135,17 @@ export class VPATGenerator {
       timestamp,
       complianceScore,
       score: complianceScore,
-      violationsCount: violations.length,
-      violationCount: violations.length,
-      unresolvedViolations: violations.length,
-      unresolvedCount: violations.length,
+      violationsCount: activeViolations.length,
+      violationCount: activeViolations.length,
+      violations: activeViolations,
+      unresolvedViolations: activeViolations.length,
+      unresolvedCount: activeViolations.length,
       partiallySupports: partiallySupportsCount,
       partiallySupportsCount,
       partiallySupportedCount: partiallySupportsCount,
-      failedCriteriaCount: violations.length,
-      failedCount: violations.length,
-      isCompliant: violations.length === 0,
+      failedCriteriaCount: activeViolations.length,
+      failedCount: activeViolations.length,
+      isCompliant: activeViolations.length === 0,
       summary,
       table,
       criteria: table,
