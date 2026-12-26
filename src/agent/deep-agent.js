@@ -20,7 +20,7 @@ import { EnterpriseSelfHealingVerifier } from '../compiler/self-healing-verifier
 const LLM_PROVIDERS = [
   {
     name: 'groq',
-    envKey: 'GROQ_API_KEY',                                   // free: console.groq.com
+    envKey: 'GROQ_API_KEY',
     model: 'llama-3.3-70b-versatile',
     url: 'https://api.groq.com/openai/v1/chat/completions',
     buildBody(messages, maxTokens) {
@@ -35,7 +35,7 @@ const LLM_PROVIDERS = [
   },
   {
     name: 'gemini',
-    envKey: 'GEMINI_API_KEY',                                 // free: aistudio.google.com
+    envKey: 'GEMINI_API_KEY',
     model: 'gemini-2.0-flash',
     url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent',
     buildBody(messages) {
@@ -51,7 +51,7 @@ const LLM_PROVIDERS = [
   },
   {
     name: 'openrouter',
-    envKey: 'OPENROUTER_API_KEY',                             // free models: openrouter.ai
+    envKey: 'OPENROUTER_API_KEY',
     model: 'meta-llama/llama-3.3-70b-instruct:free',
     url: 'https://openrouter.ai/api/v1/chat/completions',
     buildBody(messages, maxTokens) {
@@ -124,7 +124,6 @@ export class LLMClient {
     throw lastError || new Error('All LLM providers failed');
   }
 
-  /** Complete and parse a strict-JSON response (strips code fences). */
   async completeJSON(messages) {
     const raw = await this.complete(messages);
     const stripped = raw.replace(/```(?:json)?/gi, '').trim();
@@ -136,7 +135,7 @@ export class LLMClient {
 }
 
 /* ============================================================
-   PHASE 1: OBSERVE — Lightweight violation detectors
+   PHASE 1: OBSERVE — Syntax Verifier & Violation Detectors
    ============================================================ */
 
 const DETECTORS = [
@@ -184,18 +183,55 @@ const DETECTORS = [
   }
 ];
 
-function detectViolations(code) {
+export function detectViolations(code) {
   const violations = [];
+
+  // 1. Structural / Syntax verification check
+  try {
+    const verifier = new EnterpriseSelfHealingVerifier();
+    const result = verifier.verifyComponent(code);
+    const isValid = result.valid ?? result.passed ?? result.ok;
+    if (isValid === false) {
+      const errors = result.errors || result.issues || [];
+      if (errors.length > 0) {
+        for (const err of errors) {
+          violations.push({
+            id: err.rule || err.id || 'syntax-error',
+            wcag: '4.1.1 Parsing / Robust',
+            hint: err.message || String(err),
+            status: 'detected'
+          });
+        }
+      } else {
+        violations.push({
+          id: 'syntax-error',
+          wcag: '4.1.1 Parsing / Robust',
+          hint: 'Syntax or invariant corruption detected in component structure',
+          status: 'detected'
+        });
+      }
+    }
+  } catch (err) {
+    violations.push({
+      id: 'syntax-error',
+      wcag: '4.1.1 Parsing / Robust',
+      hint: `Syntax parsing failure: ${err.message}`,
+      status: 'detected'
+    });
+  }
+
+  // 2. WCAG / ARIA rule detectors
   for (const d of DETECTORS) {
     if (d.detect(code)) {
       violations.push({ id: d.id, wcag: d.wcag, hint: d.hint, status: 'detected' });
     }
   }
+
   return violations;
 }
 
 /* ============================================================
-   PHASE 2: REASON — LLM prompt engineering (strict JSON contract)
+   PHASE 2: REASON — LLM Prompt Engineering
    ============================================================ */
 
 const SYSTEM_PROMPT = `You are the reasoning core of an enterprise accessibility remediation agent (WCAG 2.2 AA / WAI-ARIA 1.2 / APCA 3.0).
@@ -239,7 +275,7 @@ Produce a corrected complete file that resolves every error while keeping the ac
 }
 
 /* ============================================================
-   PHASE 4: VERIFY — Deterministic gate (never trust the LLM blindly)
+   PHASE 4: VERIFY — Deterministic Safety Gate
    ============================================================ */
 
 function verifyPatch(originalCode, patchedCode, violations) {
@@ -262,7 +298,7 @@ function verifyPatch(originalCode, patchedCode, violations) {
   } catch (err) {
     issues.push(`Verification threw: ${err.message}`);
   }
-  // Sanity: every detected violation's signature must be gone after patch
+
   const remaining = detectViolations(patchedCode);
   for (const v of remaining) {
     issues.push(`Violation still present after patch: ${v.id} (${v.wcag})`);
@@ -315,13 +351,16 @@ export class DeepAgent {
     this.llm = opts.llm || new LLMClient();
     this.maxHealAttempts = opts.maxHealAttempts ?? 3;
     this.dryRun = opts.dryRun ?? false;
-    this.memory = []; // violation lifecycle registry
+    this.memory = [];
   }
 
-  /** Deterministic fallback engine (zero API keys, zero cost). */
   deterministicPatch(code) {
-    const result = EnterpriseASTTranspiler.transpileComponent(code);
-    return result.code ?? result.output ?? code;
+    try {
+      const result = EnterpriseASTTranspiler.transpileComponent(code);
+      return result.code ?? result.output ?? code;
+    } catch {
+      return code;
+    }
   }
 
   async remediateFile(filePath) {
@@ -337,7 +376,8 @@ export class DeepAgent {
       attempts: 0,
       status: 'clean',
       diff: null,
-      sha256After: sha256(originalCode)
+      sha256After: sha256(originalCode),
+      originalCode
     };
 
     if (violations.length === 0) {
@@ -348,7 +388,7 @@ export class DeepAgent {
     let patchedCode = null;
     let previousError = null;
 
-    // ── Reasoning: LLM first, deterministic engine as fallback ──
+    // ── 1. LLM Reasoning Strategy ──
     if (this.llm.isAvailable) {
       record.engine = `llm:${this.llm.availableProviders[0].name}`;
       for (let attempt = 1; attempt <= this.maxHealAttempts; attempt++) {
@@ -369,16 +409,20 @@ export class DeepAgent {
       }
     }
 
+    // ── 2. Deterministic AST Fallback ──
     if (patchedCode === null) {
       record.engine = 'deterministic';
       patchedCode = this.deterministicPatch(originalCode);
       record.rootCause = record.rootCause || 'Resolved by rule-based AST engine (WCAG heuristics).';
       record.fixStrategy = 'Deterministic AST transpilation.';
       const verification = verifyPatch(originalCode, patchedCode, violations);
-      if (!verification.ok) patchedCode = null;
+      if (!verification.ok) {
+        previousError = verification.issues.join('; ');
+        patchedCode = null;
+      }
     }
 
-    // ── Act + final safety gate ──
+    // ── 3. Final Safety Gate & Action ──
     if (patchedCode === null) {
       record.status = 'needs_human';
       record.error = previousError || 'All remediation strategies failed verification';
@@ -386,7 +430,7 @@ export class DeepAgent {
       record.sha256After = sha256(patchedCode);
       record.diff = simpleDiff(originalCode, patchedCode);
       if (!this.dryRun) {
-        await fs.writeFile(filePath, patchedCode, 'utf8'); // journal-equivalent: sha256Before enables rollback
+        await fs.writeFile(filePath, patchedCode, 'utf8');
       }
       record.status = 'fixed';
     }
@@ -404,6 +448,11 @@ export class DeepAgent {
 
     const fixed = this.memory.filter(r => r.status === 'fixed');
     const needsHuman = this.memory.filter(r => r.status === 'needs_human');
+    const clean = this.memory.filter(r => r.status === 'clean');
+
+    const totalActive = fixed.length + needsHuman.length;
+    const verificationPassRate = totalActive === 0 ? 100 : Math.round((fixed.length / totalActive) * 100);
+
     const report = {
       agent: 'AEGIS Deep Agent v1.0',
       mode: this.llm.isAvailable ? `llm+verifier (${this.llm.providerUsed || this.llm.availableProviders[0].name})` : 'deterministic+verifier',
@@ -414,24 +463,24 @@ export class DeepAgent {
         violationsFound: this.memory.reduce((n, r) => n + r.violations.length, 0),
         filesFixed: fixed.length,
         filesNeedingHuman: needsHuman.length,
+        cleanFiles: clean.length,
         llmCalls: this.llm.calls,
         tokensUsed: this.llm.tokensUsed,
-        verificationPassRate: this.memory.filter(r => r.violations.length > 0).length === 0
-          ? 100
-          : Math.round((fixed.length / (fixed.length + needsHuman.length)) * 100)
+        verificationPassRate
       },
       fixes: fixed,
-      failures: needsHuman
+      failures: needsHuman,
+      clean,
+      all: this.memory,
+      records: this.memory
     };
     return report;
   }
 
-  /** Restore every file to its pre-agent state (SHA-256 verified). */
   async rollbackAll() {
     let restored = 0;
     for (const record of this.memory) {
       if (record.status === 'fixed' && !this.dryRun) {
-        // Reverse-apply from the staged original snapshot
         const current = await fs.readFile(record.file, 'utf8');
         if (sha256(current) === record.sha256After && record.originalCode) {
           await fs.writeFile(record.file, record.originalCode, 'utf8');
@@ -444,7 +493,7 @@ export class DeepAgent {
 }
 
 /* ============================================================
-   PHASE 5: REPORT — Human-readable evidence of every fix
+   PHASE 5: REPORT — Human-Readable Evidence
    ============================================================ */
 
 export function renderAgentReport(report) {
