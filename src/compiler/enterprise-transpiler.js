@@ -103,7 +103,7 @@ export class EnterpriseASTTranspiler {
           }
         }
 
-        // 2. Heading hierarchy normalization (e.g., h1 -> h3 repaired to h1 -> h2)
+        // 2. Heading hierarchy normalization (e.g. h1 -> h3 repaired to h1 -> h2)
         if (/^h[1-6]$/.test(tagName)) {
           const currentLevel = parseInt(tagName.charAt(1), 10);
           const parentLevel = headingLevelStack[headingLevelStack.length - 1] || 0;
@@ -230,6 +230,22 @@ export class EnterpriseASTTranspiler {
             }
           }
         }
+
+        // 6. Unlabelled Image remediation
+        if (tagName === 'img') {
+          const hasAlt = opening.attributes.some(
+            (a) => t.isJSXAttribute(a) && a.name && a.name.name === 'alt'
+          );
+          if (!hasAlt) {
+            opening.attributes.push(t.jsxAttribute(t.jsxIdentifier('alt'), t.stringLiteral('')));
+            hasChanges = true;
+            this.transformLog.push({
+              type: 'IMAGE_ALT_REMEDIATION',
+              line: opening.loc ? opening.loc.start.line : 1,
+              description: 'Appended alt="" to unlabelled <img> element'
+            });
+          }
+        }
       }
     });
 
@@ -247,6 +263,9 @@ export class EnterpriseASTTranspiler {
       changes: this.transformLog,
       logs: this.transformLog,
       fixesCount: this.transformLog.length,
+      fixes: this.transformLog.length,
+      violationsCount: this.transformLog.length,
+      violations: this.transformLog.length,
       ast
     };
   }
