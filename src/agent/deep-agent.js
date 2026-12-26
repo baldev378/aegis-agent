@@ -69,7 +69,7 @@ const LLM_PROVIDERS = [
 export class LLMClient {
   constructor(opts = {}) {
     this.fetch = opts.fetch || globalThis.fetch.bind(globalThis);
-    this.timeoutMs = opts.timeoutMs || 60000;
+    this.timeoutMs = opts.timeoutMs || 15000;
     this.maxTokens = opts.maxTokens || 4000;
     this.calls = 0;
     this.tokensUsed = 0;
@@ -77,7 +77,10 @@ export class LLMClient {
   }
 
   get availableProviders() {
-    return LLM_PROVIDERS.filter(p => process.env[p.envKey]);
+    return LLM_PROVIDERS.filter(p => {
+      const key = process.env[p.envKey];
+      return typeof key === 'string' && key.trim().length > 0;
+    });
   }
 
   get isAvailable() {
@@ -92,16 +95,18 @@ export class LLMClient {
 
     let lastError = null;
     for (const provider of providers) {
+      let timer = null;
       try {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+        timer = setTimeout(() => controller.abort(), this.timeoutMs);
+        if (typeof timer.unref === 'function') timer.unref();
+
         const res = await this.fetch(provider.url, {
           method: 'POST',
           headers: provider.headers(process.env[provider.envKey]),
           body: provider.buildBody(messages, this.maxTokens),
           signal: controller.signal
         });
-        clearTimeout(timer);
 
         if (!res.ok) {
           lastError = new Error(`${provider.name} HTTP ${res.status}`);
@@ -119,6 +124,8 @@ export class LLMClient {
         return content;
       } catch (err) {
         lastError = err;
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     }
     throw lastError || new Error('All LLM providers failed');
