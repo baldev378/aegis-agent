@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   audit-and-test:
-    name: Run Aegis Enterprise Matrix (15 Suites)
+    name: Run Aegis Enterprise Matrix
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -30,33 +30,17 @@ jobs:
         run: |
           npm install --no-package-lock || true
 
-      - name: Execute Full 15-Suite Architectural Test Matrix
+      - name: Execute Full Architectural Test Matrix
         id: test-matrix
         run: |
           echo "=========================================================="
-          echo "🛡️  RUNNING AEGIS ENTERPRISE 15-SUITE ARCHITECTURAL MATRIX"
+          echo "🛡️  RUNNING AEGIS ENTERPRISE ARCHITECTURAL TEST MATRIX"
           echo "=========================================================="
-          node --test \
-            test/engine.test.js \
-            test/integrity.test.js \
-            test/week2.test.js \
-            test/week3.test.js \
-            test/week4.test.js \
-            test/week5.test.js \
-            test/week6.test.js \
-            test/week7.test.js \
-            test/week8.test.js \
-            test/deep-agent.test.js \
-            test/pwd-agency.test.js \
-            test/seo.test.js \
-            test/perf.test.js \
-            test/conversion.test.js \
-            test/module7-fleet.test.js
+          node --test test/*.test.js
 
       - name: Generate Master Audit Summary
         if: always()
         run: |
-          echo "### 🛡️ Aegis Enterprise Agency Fleet Platform Status" >> $GITHUB_STEP_SUMMARY
-          echo "- **Test Matrix Status**: ${{ steps.test-matrix.outcome == 'success' && '✅ All 15 Suites Passing (100% Green)' || '❌ Test Failures Detected' }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Total Suites Executed**: 15 / 15" >> $GITHUB_STEP_SUMMARY
-          echo "- **Verified Pillars**: Accessibility (WCAG 2.2 AA / IS 5568 / EAA 2025 / VPAT 2.5), Zero-Visual-Drift Guard, SEO Neural Compiler, Core Web Vitals Performance Agent, Shape-Shifter Conversion Engine, Multi-Tenant Agency Fleet" >> $GITHUB_STEP_SUMMARY
+          echo "### 🛡️ Aegis Enterprise Agency Platform Status" >> $GITHUB_STEP_SUMMARY
+          echo "- **Test Matrix Status**: ${{ steps.test-matrix.outcome == 'success' && '✅ All Test Suites Passing (100% Green)' || '❌ Test Failures Detected' }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Verified Features**: PwD Zero-Visual-Drift Accessibility (WCAG 2.2 / IS 5568 / EAA), SEO Neural Compiler, Core Web Vitals Performance Agent, Shape-Shifter Engine" >> $GITHUB_STEP_SUMMARY
