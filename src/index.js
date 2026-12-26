@@ -1,18 +1,9 @@
 // Pillar 1: Accessibility Core & Non-Destructive PwD Engine
 export { ContrastEngine, APCAContrast } from './engine/contrast-engine.js';
-export { SpatialTargetScanner } from './engine/spatial-target.js';
-export { ReadingOrderScanner } from './engine/reading-order.js';
-export { AegisAXTree } from './engine/cdp-axtree.js';
-export { RuntimeSourceMapper } from './compiler/runtime-mapper.js';
-export { EnterpriseASTTranspiler, transpileComponent } from './compiler/enterprise-transpiler.js';
-export { EnterpriseSelfHealingVerifier, SelfHealingVerifier, TransactionJournal } from './compiler/self-healing-verifier.js';
 export { PwDASTHealer } from './compiler/pwd-ast-healer.js';
 export { AssistiveTechSimulator } from './engine/assistive-tech-simulator.js';
 export { VPATGenerator, generateVPAT } from './compliance/vpat-generator.js';
 export { IS5568Certifier, generateIS5568Statement } from './compliance/is5568-certifier.js';
-export { GitDiffEngine } from './github/git-diff-engine.js';
-export { OctokitPREngine } from './github/octokit-pr-engine.js';
-export { PRDispatcher } from './github/pr-dispatcher.js';
 export { DeepAgent, LLMClient, runDeepAgent } from './agent/deep-agent.js';
 
 // Pillar 2: SEO Neural Compiler
