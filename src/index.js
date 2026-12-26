@@ -24,6 +24,12 @@ export { PerformanceAgent, optimizeCoreWebVitals } from './perf/performance-agen
 // Pillar 4: Shape-Shifter Conversion Module
 export { ShapeShifter, classifyIntent } from './conversion/shape-shifter.js';
 
+// Module 7: Agency Multi-Tenant Fleet & Zero-Visual-Drift Guard
+export { ZeroVisualDriftGuard } from './agency/zero-drift-guard.js';
+export { FleetConfig } from './agency/fleet-config.js';
+export { FleetRunner } from './agency/fleet-runner.js';
+export { FleetReporter } from './agency/fleet-reporter.js';
+
 import { DeepAgent } from './agent/deep-agent.js';
 import { PwDASTHealer } from './compiler/pwd-ast-healer.js';
 import { AssistiveTechSimulator } from './engine/assistive-tech-simulator.js';
@@ -47,17 +53,11 @@ export class AegisMasterEngine {
   }
 
   async auditAndHeal(code, context = {}) {
-    // 1. PwD Non-Destructive Pass
     const pwdResult = this.pwdHealer.healComponent(code);
-    // 2. Autonomous A11y Pass
     const a11yResult = await this.accessibilityAgent.runOnFile(context.fileName || 'Component.jsx', pwdResult.code);
-    // 3. SEO Pass
     const seoResult = this.seoCompiler.compile(a11yResult.finalCode, context.pageMeta || {});
-    // 4. Performance Pass
     const perfResult = this.perfAgent.optimizeAST(seoResult.code);
-    // 5. Conversion Variant Tagging
     const conversionResult = this.shapeShifter.injectDynamicVariants(perfResult.code, context.componentId || 'MainCTA');
-    // 6. VoiceOver / NVDA Emulation Check
     const screenReaderCheck = this.assistiveTechSimulator.simulateScreenReader(conversionResult.code);
 
     const compositeScore = Math.round(
