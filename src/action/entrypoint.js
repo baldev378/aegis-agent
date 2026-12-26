@@ -19,7 +19,6 @@ export function parseActionInputs(env = process.env) {
     for (const key of keys) {
       if (env && env[key] !== undefined && env[key] !== '') {
         const val = String(env[key]).trim();
-        // Ignore masked secrets from GitHub runner
         if (val !== '***') return val;
       }
     }
@@ -251,7 +250,9 @@ export class ActionRunner {
     const componentPaths = findReactComponents(resolvedSourcePath);
     console.log(`📂 Discovered ${componentPaths.length} React component(s) in ${inputs.sourcePath}`);
 
-    const transpiler = new EnterpriseASTTranspiler();
+    const transpiler = new EnterpriseASTTranspiler({
+      contrastEngine: inputs.contrastEngine
+    });
     const verifier = new EnterpriseSelfHealingVerifier();
     let totalViolations = 0;
     let totalRemediated = 0;
@@ -261,7 +262,9 @@ export class ActionRunner {
 
     for (const compPath of componentPaths) {
       const code = fs.readFileSync(compPath, 'utf8');
-      const result = transpiler.transpile(code);
+      const result = typeof transpiler.transpile === 'function'
+        ? transpiler.transpile(code)
+        : transpiler.transpileComponent(code);
 
       if (result.hasChanges || (result.fixes && result.fixes.length > 0)) {
         const fixCount = result.fixes?.length || result.fixesCount || (result.hasChanges ? 1 : 0);
