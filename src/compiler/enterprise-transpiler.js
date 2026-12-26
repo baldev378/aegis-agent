@@ -238,7 +238,7 @@ export class EnterpriseASTTranspiler {
           }
         }
 
-        // 5. Form Input Labeling (WCAG 1.3.1 / 4.1.2)
+        // 5. Form Input Labeling: derive label from placeholder if present (WCAG 1.3.1 / 4.1.2)
         if (['input', 'textarea', 'select'].includes(tagName)) {
           const hasAriaLabel = node.attributes.some(
             (attr) =>
@@ -250,12 +250,24 @@ export class EnterpriseASTTranspiler {
           );
 
           if (!hasAriaLabel) {
+            let labelValue = 'Input field';
+            const placeholderAttr = node.attributes.find(
+              (attr) => t.isJSXAttribute(attr) && attr.name && attr.name.name === 'placeholder'
+            );
+            if (placeholderAttr) {
+              if (t.isStringLiteral(placeholderAttr.value)) {
+                labelValue = placeholderAttr.value.value;
+              } else if (placeholderAttr.value && placeholderAttr.value.value) {
+                labelValue = String(placeholderAttr.value.value);
+              }
+            }
+
             node.attributes.push(
-              t.jsxAttribute(t.jsxIdentifier('aria-label'), t.stringLiteral('Input field'))
+              t.jsxAttribute(t.jsxIdentifier('aria-label'), t.stringLiteral(labelValue))
             );
             fixes.push({
               rule: 'WCAG-4.1.2',
-              description: `Added aria-label="Input field" to unlabelled <${tagName}> element`,
+              description: `Added aria-label="${labelValue}" to unlabelled <${tagName}> element`,
               line: node.loc ? node.loc.start.line : null
             });
           }
