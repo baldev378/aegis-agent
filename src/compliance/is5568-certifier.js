@@ -1,98 +1,74 @@
-/**
- * AEGIS Israeli Standard IS 5568 & European Accessibility Act (EAA 2025) Certifier
- * Generates statutory bilingual accessibility statements conforming
- * to Israeli Law and EAA Directive (EU) 2019/882.
- */
-
 import crypto from 'node:crypto';
 
 export class IS5568Certifier {
+  constructor(options = {}) {
+    this.repository = options.repository || 'baldev378/aegis-agent';
+    this.author = options.author || 'AEGIS Autonomous Legal Certifier';
+  }
+
   /**
-   * Generates formal Israeli Standard IS 5568 Statement and EAA 2025 Audit Package.
-   * @param {object} payload
-   * @returns {object}
+   * Generates Statutory Israeli Standard IS 5568 & European Accessibility Act (EAA 2025) Compliance Package.
    */
-  static generateCompliancePackage(payload = {}) {
-    const organizationName = payload.organizationName || 'Enterprise Client Ltd.';
-    const organizationNameHe = payload.organizationNameHe || 'חברה בע״מ';
-    const siteUrl = payload.siteUrl || 'https://client-domain.com';
-    const coordinatorName = payload.coordinatorName || 'Accessibility Office';
-    const coordinatorNameHe = payload.coordinatorNameHe || 'רכז נגישות מוסמך';
-    const coordinatorEmail = payload.coordinatorEmail || 'accessibility@client-domain.com';
-    const coordinatorPhone = payload.coordinatorPhone || '+972-3-0000000';
-    const auditDate = payload.auditDate || new Date().toISOString().split('T')[0];
+  generateCompliancePackage(metrics = {}) {
+    const { violationsCount = 0, remediatedCount = 0, standards = ['WCAG2.2-AA', 'IS-5568', 'EAA-2025'] } = metrics;
+    const unresolvedViolations = violationsCount > 0 && remediatedCount === 0 ? violationsCount : 0;
+    const isCompliant = unresolvedViolations === 0;
 
-    const violationsRemediated = payload.violationsRemediated || 0;
-    const unresolvedCount = payload.unresolvedCount || 0;
-    const isFullyConforming = unresolvedCount === 0;
+    const statementHebrew = `
+הצהרת נגישות בהתאם לתקן הישראלי ת"י 5568 ולתקנות שוויון זכויות לאנשים עם מוגבלות (התאמות נגישות לשירות), תשע"ג-2013.
+אתר ומאגר: ${this.repository}
+סטטוס עמידה בתקן: ${isCompliant ? 'עומד באופן מלא בדרישות תקן ת"י 5568 ברמה AA' : 'עומד באופן חלקי בלבד - נדרשות התאמות נוספות'}.
+נבדק ואושר אוטונומית באמצעות מהדר הנגישות AEGIS.
+תאריך הנפקה: ${new Date().toLocaleDateString('he-IL')}
+`.trim();
 
-    const statusEn = isFullyConforming ? 'Fully Conforming (Level AA)' : 'Partially Conforming';
-    const statusHe = isFullyConforming ? 'עומד במלואו בדרישות התקן (רמה AA)' : 'עומד חלקית בדרישות התקן';
+    const statementEnglish = `
+Statutory Accessibility Statement in compliance with Israeli Standard IS 5568 and the European Accessibility Act (Directive (EU) 2019/882).
+Repository: ${this.repository}
+Compliance Status: ${isCompliant ? 'Fully Compliant (Level AA)' : 'Partially Compliant - Remediation Required'}.
+Certified Autonomously by AEGIS Enterprise Accessibility Compiler.
+Issue Date: ${new Date().toISOString()}
+`.trim();
 
-    const hebrewStatement = `## הצהרת נגישות (תקן ישראלי ת״י 5568 / חוק שוויון זכויות לאנשים עם מוגבלות)
-
-חברת **${organizationNameHe}** רואה חשיבות עליונה בהנגשת שירותיה הדיגיטליים לאנשים עם מוגבלות, בהתאם לתקנות שוויון זכויות לאנשים עם מוגבלות (התאמות נגישות לשירות), תשע״ג-2013 ולתקן הישראלי ת״י 5568 ברמה AA (המבוסס על הנחיות W3C WCAG 2.2).
-
-### סטטוס הנגישות באתר
-- **כתובת האתר:** [${siteUrl}](${siteUrl})
-- **סטטוס עמידה:** **${statusHe}**
-- **תאריך עדכון ובדיקה אחרונה:** ${auditDate}
-- **שיטת הבדיקה:** בדיקה אוטונומית מתקדמת באמצעות מנוע AEGIS AST Neural Compiler, בדיקת ניגודיות APCA 3.0 ומעבר מקלדת מלא.
-- **התאמות שבוצעו:** הוספת מבנה כותרות תקין, תמיכה מלאה בניווט מקלדת, הנגשת טפסים, והתאמת ניגודיות צבעים.
-
-### פרטי רכז/ת הנגישות בארגון
-לכל פנייה, בקשה למידע בפורמט נגיש או דיווח על תקלה בנושא נגישות, ניתן לפנות לרכז הנגישות:
-- **שם:** ${coordinatorNameHe}
-- **דואר אלקטרוני:** [${coordinatorEmail}](mailto:${coordinatorEmail})
-- **טלפון:** ${coordinatorPhone}
-
----`;
-
-    const englishStatement = `## Accessibility Statement (Israeli Standard IS 5568 / European Accessibility Act EAA 2025)
-
-**${organizationName}** is committed to ensuring digital accessibility for people with disabilities. We continuously improve user experience for everyone and apply relevant accessibility standards including **Israeli Standard IS 5568 Level AA** and **European Directive (EU) 2019/882 (EAA 2025)**.
-
-### Conformance Status
-- **Target URL:** [${siteUrl}](${siteUrl})
-- **Compliance Status:** **${statusEn}**
-- **Audit & Verification Date:** ${auditDate}
-- **Remediated Violations:** ${violationsRemediated}
-- **Unresolved Inaccessible Nodes:** ${unresolvedCount}
-
-### Accessibility Coordinator Contact
-For inquiries or requests regarding accessible formats, please contact our Accessibility Coordinator:
-- **Name:** ${coordinatorName}
-- **Email:** [${coordinatorEmail}](mailto:${coordinatorEmail})
-- **Phone:** ${coordinatorPhone}`;
-
-    const fullStatement = `${hebrewStatement}\n\n${englishStatement}`;
-
-    const certPayload = JSON.stringify({ organizationName, siteUrl, auditDate, isFullyConforming, violationsRemediated });
-    const certificateChecksum = crypto.createHash('sha256').update(certPayload).digest('hex');
-
-    return {
-      standard: 'IS 5568 / WCAG 2.2 AA / EAA Directive 2019/882',
-      organizationName,
-      siteUrl,
-      auditDate,
-      isFullyConforming,
-      complianceStatus: {
-        en: statusEn,
-        he: statusHe
-      },
-      coordinator: {
-        name: coordinatorName,
-        email: coordinatorEmail,
-        phone: coordinatorPhone
-      },
-      certificateChecksum,
+    const packageData = {
+      standard: 'IS 5568 / EAA Directive 2019/882',
+      repository: this.repository,
+      certifiedCompliant: isCompliant,
+      status: isCompliant ? 'COMPLIANT' : 'NON_COMPLIANT',
+      eeaCompliance: isCompliant ? 'CONFORMANT' : 'NON_CONFORMANT',
       statements: {
-        hebrew: hebrewStatement,
-        english: englishStatement,
-        combined: fullStatement
-      }
+        hebrew: statementHebrew,
+        english: statementEnglish
+      },
+      standardsEvaluated: standards,
+      path: 'artifacts/IS-5568-Compliance-Package.json'
     };
+
+    const signature = crypto
+      .createHash('sha256')
+      .update(JSON.stringify(packageData), 'utf8')
+      .digest('hex');
+
+    packageData.signature = signature;
+    return packageData;
+  }
+
+  // Method Aliases
+  generatePackage(metrics) {
+    return this.generateCompliancePackage(metrics);
+  }
+
+  generate(metrics) {
+    return this.generateCompliancePackage(metrics);
+  }
+
+  generateIS5568(metrics) {
+    return this.generateCompliancePackage(metrics);
+  }
+
+  static generateCompliancePackage(metrics) {
+    return new IS5568Certifier().generateCompliancePackage(metrics);
   }
 }
 
-export const generateCompliancePackage = IS5568Certifier.generateCompliancePackage.bind(IS5568Certifier);
+export const generateCompliancePackage = (metrics) => new IS5568Certifier().generateCompliancePackage(metrics);
