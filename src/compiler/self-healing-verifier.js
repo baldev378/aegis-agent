@@ -225,7 +225,11 @@ export class EnterpriseSelfHealingVerifier {
     };
   }
 
-  // Method Aliases for complete interoperability
+  // Method Aliases for complete cross-version compatibility
+  verifyComponent(code, options = {}) {
+    return this.verify(code, null);
+  }
+
   verifyRemediation(originalCode, remediatedCode) {
     return this.verify(remediatedCode, originalCode);
   }
@@ -272,11 +276,20 @@ export function CleanButton({ onClick, label }) {
     return instance.verify(code);
   }
 
+  static verifyComponent(code) {
+    const instance = new EnterpriseSelfHealingVerifier();
+    return instance.verifyComponent(code);
+  }
+
   static verifyRemediation(originalCode, remediatedCode) {
     const instance = new EnterpriseSelfHealingVerifier();
     return instance.verify(remediatedCode, originalCode);
   }
 }
 
+export const SelfHealingVerifier = EnterpriseSelfHealingVerifier;
 export const verifyRemediation = (orig, rem) => new EnterpriseSelfHealingVerifier().verify(rem, orig);
 export const validateRemediation = (rem) => new EnterpriseSelfHealingVerifier().verify(rem);
+export const verifyComponent = (code) => new EnterpriseSelfHealingVerifier().verifyComponent(code);
+export const verify = (code) => new EnterpriseSelfHealingVerifier().verify(code);
+export default EnterpriseSelfHealingVerifier;
