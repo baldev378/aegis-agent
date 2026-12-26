@@ -7,32 +7,29 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: write
-  issues: write
-
 jobs:
-  audit-and-test:
-    name: Execute Full 8-Week Architecture Test Suite
+  aegis-audit:
+    name: Execute Full 8-Week Architecture & Deep Agent Suite
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
-      - name: Checkout Repository
+      - name: 📥 Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js Runtime
+      - name: ⚙️ Setup Node.js Runtime
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Install Dependencies
+      - name: 📦 Install Dependencies
         run: |
           npm install --no-package-lock || true
 
-      - name: Execute All 9 Architecture Test Suites
+      - name: 🛡️ Run Master Architectural Test Matrix
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: |
           node - << 'EOF'
           import { spawnSync } from 'node:child_process';
@@ -47,67 +44,80 @@ jobs:
             { name: 'Week 5: Self-Healing Rollback Verifier', file: 'test/week5.test.js' },
             { name: 'Week 6: Automated Git Diff & PR Dispatch', file: 'test/week6.test.js' },
             { name: 'Week 7: GitHub Composite Action Packaging', file: 'test/week7.test.js' },
-            { name: 'Week 8: Enterprise VPAT 2.5 & IS 5568 Legal Certifier', file: 'test/week8.test.js' }
+            { name: 'Week 8: Enterprise VPAT 2.5 & IS 5568 Legal Certifier', file: 'test/week8.test.js' },
+            { name: 'Deep AI Agent: Autonomous Remediation Loop', file: 'test/deep-agent.test.js' },
           ];
 
           console.log('\n======================================================');
-          console.log('🛡️  AEGIS ENTERPRISE ARCHITECTURAL TEST RUNNER (WEEKS 1-8)');
+          console.log('🛡️  AEGIS ENTERPRISE ARCHITECTURAL TEST RUNNER (WEEKS 1-8 + DEEP AGENT)');
           console.log('======================================================\n');
 
           const results = [];
-          let allPassed = true;
+          let hasFailure = false;
 
           for (const suite of suites) {
-            console.log(`======================================================`);
+            console.log('======================================================');
             console.log(`▶ Running: ${suite.name} (${suite.file})`);
-            console.log(`======================================================`);
+            console.log('======================================================\n');
+
             const start = performance.now();
-            const res = spawnSync('node', ['--test', suite.file], {
+            const child = spawnSync('node', ['--test', suite.file], {
               encoding: 'utf8',
-              env: { ...process.env, FORCE_COLOR: '1' }
+              timeout: 45000,
+              env: process.env
             });
             const duration = ((performance.now() - start) / 1000).toFixed(2);
-            const passed = res.status === 0;
-            if (!passed) allPassed = false;
 
-            results.push({ ...suite, passed, duration, output: res.stdout + '\n' + res.stderr });
+            const passed = child.status === 0;
+            if (!passed) hasFailure = true;
+
+            results.push({
+              name: suite.name,
+              file: suite.file,
+              passed,
+              duration,
+              stdout: child.stdout || '',
+              stderr: child.stderr || '',
+              exitCode: child.status
+            });
 
             if (passed) {
               console.log(`✅ ${suite.name} PASSED in ${duration}s\n`);
-              console.log(res.stdout);
+              if (child.stdout) console.log(child.stdout);
             } else {
-              console.error(`❌ ${suite.name} FAILED in ${duration}s (Exit code: ${res.status})\n`);
-              console.error(res.stdout);
-              console.error(res.stderr);
+              console.error(`❌ ${suite.name} FAILED in ${duration}s (Exit code: ${child.status})\n`);
+              if (child.stdout) console.log(child.stdout);
+              if (child.stderr) console.error(child.stderr);
+            }
+          }
+
+          // Build GitHub Actions Step Summary Markdown
+          let summary = '# 🛡️ Aegis Multi-Suite Enterprise Diagnostic Summary\n\n';
+          summary += '| Suite / Architecture | Target File | Status | Duration |\n';
+          summary += '| :--- | :--- | :---: | :---: |\n';
+
+          for (const r of results) {
+            const statusIcon = r.passed ? '✅ PASS' : '❌ FAIL';
+            summary += `| **${r.name}** | \`${r.file}\` | ${statusIcon} | ${r.duration}s |\n`;
+          }
+
+          if (hasFailure) {
+            summary += '\n## 🚨 Diagnostic Stack Traces\n\n';
+            for (const r of results.filter(x => !x.passed)) {
+              summary += `### ${r.name} (\`${r.file}\`)\n\n`;
+              summary += '```tap\n' + (r.stdout + '\n' + r.stderr).trim() + '\n```\n\n';
             }
           }
 
           if (process.env.GITHUB_STEP_SUMMARY) {
-            let summary = '# 🛡️ Aegis Multi-Suite Enterprise Diagnostic Summary\n\n';
-            summary += '| Suite / Architecture | Target File | Status | Duration |\n';
-            summary += '| :--- | :--- | :---: | :---: |\n';
-            for (const r of results) {
-              summary += `| **${r.name}** | \`${r.file}\` | ${r.passed ? '✅ PASS' : '❌ FAIL'} | ${r.duration}s |\n`;
-            }
-            summary += '\n';
-
-            const failures = results.filter(r => !r.passed);
-            if (failures.length > 0) {
-              summary += '### 🚨 Diagnostic Stack Traces\n\n';
-              for (const f of failures) {
-                summary += `#### ${f.name} (\`${f.file}\`)\n\n\`\`\`\n${f.output.trim()}\n\`\`\`\n\n`;
-              }
-            } else {
-              summary += '### 🌟 All 9 Enterprise Architectural Suites Passed Concurrently (Weeks 1-8 Full Stack Operational)\n';
-            }
-
-            fs.writeFileSync(process.env.GITHUB_STEP_SUMMARY, summary, 'utf8');
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary, 'utf8');
           }
 
-          if (!allPassed) {
+          if (hasFailure) {
             console.error('\n🚨 One or more architectural test suites failed.');
             process.exit(1);
           } else {
-            console.log('\n🌟 ALL 9 ARCHITECTURAL TEST SUITES PASSED CLEANLY (100% OPERATIONAL)');
+            console.log('\n🎉 ALL 10 ARCHITECTURAL & DEEP AGENT SUITES PASSED CLEANLY (100% GREEN).');
+            process.exit(0);
           }
           EOF
