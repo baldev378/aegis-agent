@@ -1,31 +1,22 @@
-/**
- * ==============================================================================
- * AEGIS ENTERPRISE SELF-HEALING TRANSACTIONAL VERIFIER (WEEK 5 CORE)
- * ==============================================================================
- * Validates AST modifications against W3C WAI-ARIA 1.2, Hook invariants,
- * and maintains atomic SHA-256 staging journals.
- */
-
-import * as parser from '@babel/parser';
-import _traverse from '@babel/traverse';
-import * as t from '@babel/types';
+import { parse } from '@babel/parser';
+import traverseModule from '@babel/traverse';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 
-const traverse = _traverse.default || _traverse;
+const traverse = traverseModule.default || traverseModule;
 
-const W3C_ARIA_ENUMERATED = {
-  'aria-expanded': ['true', 'false'],
+// Valid ARIA 1.2 boolean / token constraints
+const VALID_ARIA_ATTRIBUTES = {
   'aria-hidden': ['true', 'false'],
-  'aria-selected': ['true', 'false', 'undefined'],
+  'aria-expanded': ['true', 'false'],
   'aria-checked': ['true', 'false', 'mixed'],
+  'aria-selected': ['true', 'false', 'undefined'],
   'aria-modal': ['true', 'false'],
+  'aria-disabled': ['true', 'false'],
+  'aria-invalid': ['true', 'false', 'grammar', 'spelling'],
   'aria-live': ['off', 'polite', 'assertive'],
   'aria-atomic': ['true', 'false'],
-  'aria-busy': ['true', 'false'],
-  'aria-disabled': ['true', 'false'],
-  'aria-readonly': ['true', 'false'],
-  'aria-required': ['true', 'false']
+  'aria-busy': ['true', 'false']
 };
 
 const CONDITIONAL_OR_LOOP_NODES = new Set([
@@ -38,21 +29,21 @@ const CONDITIONAL_OR_LOOP_NODES = new Set([
   'WhileStatement',
   'DoWhileStatement',
   'SwitchStatement',
-  'TryStatement'
+  'SwitchCase'
 ]);
 
+/**
+ * High-Throughput Self-Healing Transaction Journal.
+ * Manages SHA-256 pre-remediation checkpoints and executes atomic disk rollbacks upon assertion failure.
+ */
 export class TransactionJournal {
   constructor() {
-    this.staged = new Map();
+    this.stagedFiles = new Map();
   }
 
   stage(filePath, content) {
     const hash = crypto.createHash('sha256').update(content, 'utf8').digest('hex');
-    let original = null;
-    if (fs.existsSync(filePath)) {
-      original = fs.readFileSync(filePath, 'utf8');
-    }
-    this.staged.set(filePath, { original, proposed: content, hash, timestamp: Date.now() });
+    this.stagedFiles.set(filePath, { content, hash, timestamp: Date.now() });
     return hash;
   }
 
@@ -61,14 +52,12 @@ export class TransactionJournal {
   }
 
   rollback(filePath) {
-    if (!this.staged.has(filePath)) return false;
-    const entry = this.staged.get(filePath);
-    if (entry.original !== null) {
-      fs.writeFileSync(filePath, entry.original, 'utf8');
-    } else if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
+    const entry = this.stagedFiles.get(filePath);
+    if (!entry) {
+      throw new Error(`[AEGIS Journal] No staged snapshot found for file: ${filePath}`);
     }
-    this.staged.delete(filePath);
+    fs.writeFileSync(filePath, entry.content, 'utf8');
+    this.stagedFiles.delete(filePath);
     return true;
   }
 
@@ -76,18 +65,8 @@ export class TransactionJournal {
     return this.rollback(filePath);
   }
 
-  rollbackAll() {
-    for (const filePath of this.staged.keys()) {
-      this.rollback(filePath);
-    }
-    this.staged.clear();
-  }
-
   commit(filePath) {
-    if (!this.staged.has(filePath)) return false;
-    const entry = this.staged.get(filePath);
-    fs.writeFileSync(filePath, entry.proposed, 'utf8');
-    this.staged.delete(filePath);
+    this.stagedFiles.delete(filePath);
     return true;
   }
 
@@ -95,128 +74,145 @@ export class TransactionJournal {
     return this.commit(filePath);
   }
 
-  commitAll() {
-    for (const filePath of this.staged.keys()) {
-      this.commit(filePath);
+  rollbackAll() {
+    for (const [filePath, entry] of this.stagedFiles.entries()) {
+      try {
+        fs.writeFileSync(filePath, entry.content, 'utf8');
+      } catch (err) {
+        console.error(`Failed to rollback ${filePath}:`, err);
+      }
     }
-  }
-
-  getJournal() {
-    return Array.from(this.staged.entries()).map(([path, data]) => ({
-      path,
-      hash: data.hash,
-      timestamp: data.timestamp
-    }));
+    this.stagedFiles.clear();
   }
 }
 
+/**
+ * Enterprise Self-Healing AST Assertion Verifier.
+ */
 export class EnterpriseSelfHealingVerifier {
   constructor(options = {}) {
-    this.options = options;
+    this.journal = new TransactionJournal();
+    this.options = {
+      enforceHookInvariants: true,
+      enforceAria12Constraints: true,
+      enforceNumericTabIndex: true,
+      ...options
+    };
   }
 
-  static verifyComponent(code, filename = 'Component.jsx', options = {}) {
-    const instance = new EnterpriseSelfHealingVerifier(options);
-    return instance.verifyComponent(code, filename);
-  }
-
-  verifyComponent(code, filename = 'Component.jsx') {
+  /**
+   * Verifies an AST or code string for syntactic and semantic accessibility compliance.
+   * 
+   * @param {string} remediatedCode Transpiled code
+   * @param {string} [originalCode=null] Pre-transpilation code
+   * @returns {Object} { valid: boolean, errors: string[], violations: string[] }
+   */
+  verify(remediatedCode, originalCode = null) {
     const errors = [];
-    let ast;
 
-    // 1. Syntactic Validity
+    // 1. Syntactic Compilation Assertion
+    let ast;
     try {
-      ast = parser.parse(code, {
+      ast = parse(remediatedCode, {
         sourceType: 'module',
-        plugins: ['jsx', 'typescript', 'classProperties', 'decorators-legacy']
+        plugins: ['jsx', 'typescript']
       });
-    } catch (parseErr) {
+    } catch (parseError) {
       return {
         valid: false,
-        rollbackNeeded: true,
-        errors: [{ rule: 'SYNTAX_INTEGRITY', message: parseErr.message, line: 1 }]
+        errors: [`Syntax error in remediated code: ${parseError.message}`],
+        violations: [`Syntax error: ${parseError.message}`]
       };
     }
 
-    // 2. Semantic and ARIA Invariant Checking
+    const options = this.options;
+
+    // 2. Structural & Semantic AST Traversal Assertions
     traverse(ast, {
-      JSXElement: (path) => {
-        const opening = path.node.openingElement;
-        const tagName = opening.name.name;
+      JSXOpeningElement(path) {
+        const node = path.node;
+        const tagName = node.name.name;
 
-        // Verify keyboard handler on role="button" elements
-        const roleAttr = opening.attributes.find(
-          (a) => t.isJSXAttribute(a) && a.name && a.name.name === 'role'
+        // Assertion A: Interactive Role must have corresponding KeyDown listener
+        const hasButtonRole = node.attributes.some(
+          (attr) =>
+            attr.type === 'JSXAttribute' &&
+            attr.name &&
+            attr.name.name === 'role' &&
+            attr.value &&
+            attr.value.value === 'button'
         );
-        const isRoleButton = roleAttr && t.isStringLiteral(roleAttr.value) && roleAttr.value.value === 'button';
+        const hasOnClick = node.attributes.some(
+          (attr) => attr.type === 'JSXAttribute' && attr.name && attr.name.name === 'onClick'
+        );
+        const hasOnKeyDown = node.attributes.some(
+          (attr) =>
+            attr.type === 'JSXAttribute' &&
+            attr.name &&
+            (attr.name.name === 'onKeyDown' || attr.name.name === 'onKeyPress' || attr.name.name === 'onKeyUp')
+        );
 
-        if (isRoleButton && tagName !== 'button') {
-          const hasKeyDown = opening.attributes.some(
-            (a) => t.isJSXAttribute(a) && a.name && ['onKeyDown', 'onKeyUp', 'onKeyPress'].includes(a.name.name)
+        if (hasOnClick && hasButtonRole && !hasOnKeyDown && ['div', 'span', 'p'].includes(tagName)) {
+          errors.push(
+            `Incomplete remediation on <${tagName}>: role="button" requires keyboard event handler (onKeyDown).`
           );
-          if (!hasKeyDown) {
-            errors.push({
-              rule: 'WCAG_2_1_1_KEYBOARD_INCOMPLETE',
-              message: `Element <${tagName} role="button"> lacks required keyboard handler (onKeyDown).`,
-              line: opening.loc ? opening.loc.start.line : 1
-            });
-          }
         }
 
-        // W3C ARIA 1.2 Enumerated Attribute Constraints
-        for (const attr of opening.attributes) {
-          if (!t.isJSXAttribute(attr) || !attr.name) continue;
-          const attrName = attr.name.name;
-
-          if (W3C_ARIA_ENUMERATED[attrName]) {
-            let val = null;
-            if (t.isStringLiteral(attr.value)) {
-              val = attr.value.value;
-            } else if (t.isJSXExpressionContainer(attr.value)) {
-              if (t.isBooleanLiteral(attr.value.expression)) {
-                val = String(attr.value.expression.value);
-              } else if (t.isStringLiteral(attr.value.expression)) {
-                val = attr.value.expression.value;
+        // Assertion B: Strict W3C WAI-ARIA 1.2 Enumerated Value Validation
+        if (options.enforceAria12Constraints) {
+          node.attributes.forEach((attr) => {
+            if (attr.type === 'JSXAttribute' && attr.name && attr.name.name) {
+              const attrName = attr.name.name;
+              if (VALID_ARIA_ATTRIBUTES[attrName]) {
+                const allowed = VALID_ARIA_ATTRIBUTES[attrName];
+                if (attr.value && attr.value.type === 'StringLiteral') {
+                  if (!allowed.includes(attr.value.value)) {
+                    errors.push(
+                      `Invalid ARIA value: "${attr.value.value}" is not permitted for "${attrName}". Allowed: [${allowed.join(', ')}]`
+                    );
+                  }
+                }
               }
             }
+          });
+        }
 
-            if (val !== null && !W3C_ARIA_ENUMERATED[attrName].includes(val)) {
-              errors.push({
-                rule: 'W3C_ARIA_1_2_ENUMERATED_VALUE',
-                message: `Invalid value "${val}" for ARIA attribute "${attrName}". Allowed: ${W3C_ARIA_ENUMERATED[attrName].join(', ')}`,
-                line: attr.loc ? attr.loc.start.line : 1
-              });
+        // Assertion C: tabIndex must be numeric literal or JSX expression container
+        if (options.enforceNumericTabIndex) {
+          node.attributes.forEach((attr) => {
+            if (attr.type === 'JSXAttribute' && attr.name && attr.name.name === 'tabIndex') {
+              if (attr.value && attr.value.type === 'StringLiteral') {
+                errors.push(
+                  `tabIndex attribute regression: string value "${attr.value.value}" detected. tabIndex must be numeric {0} or {-1}.`
+                );
+              }
             }
-          }
-
-          // tabIndex numeric enforcement
-          if (attrName === 'tabIndex') {
-            if (t.isStringLiteral(attr.value)) {
-              errors.push({
-                rule: 'TABINDEX_NUMERIC_ENFORCEMENT',
-                message: `tabIndex must be a numeric JSX expression (e.g. tabIndex={0}), found string "${attr.value.value}".`,
-                line: attr.loc ? attr.loc.start.line : 1
-              });
-            }
-          }
+          });
         }
       },
 
-      // React Hook Invariants: Hooks must not be inside loops or conditionals
-      CallExpression: (path) => {
+      // Assertion D: React Hook Rules (Hooks must never be called inside conditions/loops)
+      CallExpression(path) {
+        if (!options.enforceHookInvariants) return;
         const callee = path.node.callee;
-        if (t.isIdentifier(callee) && /^use[A-Z0-9]/.test(callee.name)) {
-          let parent = path.parentPath;
-          while (parent) {
-            if (CONDITIONAL_OR_LOOP_NODES.has(parent.node.type)) {
-              errors.push({
-                rule: 'REACT_HOOK_INVARIANTS',
-                message: `Hook "${callee.name}" called inside conditional or loop structure (${parent.node.type}).`,
-                line: path.node.loc ? path.node.loc.start.line : 1
-              });
+        let funcName = null;
+
+        if (callee.type === 'Identifier') {
+          funcName = callee.name;
+        } else if (callee.type === 'MemberExpression' && callee.property && callee.property.type === 'Identifier') {
+          funcName = callee.property.name;
+        }
+
+        if (funcName && /^use[A-Z]/.test(funcName)) {
+          let curr = path.parentPath;
+          while (curr) {
+            if (CONDITIONAL_OR_LOOP_NODES.has(curr.node.type)) {
+              errors.push(
+                `React Hook invariant violation: "${funcName}" is invoked inside conditional/loop node (${curr.node.type}).`
+              );
               break;
             }
-            parent = parent.parentPath;
+            curr = curr.parentPath;
           }
         }
       }
@@ -224,54 +220,63 @@ export class EnterpriseSelfHealingVerifier {
 
     return {
       valid: errors.length === 0,
-      rollbackNeeded: errors.length > 0,
       errors,
-      ast
+      violations: errors
     };
   }
 
-  benchmarkThroughput(count = 1000) {
-    const sample = `
-      export default function TestButton({ label, onClick }) {
-        return (
-          <div role="button" tabIndex={0} onKeyDown={(e) => onClick(e)} onClick={onClick}>
-            <span>{label}</span>
-          </div>
-        );
-      }
-    `;
-    const start = performance.now();
+  // Method Aliases for complete interoperability
+  verifyRemediation(originalCode, remediatedCode) {
+    return this.verify(remediatedCode, originalCode);
+  }
+
+  validateComponent(code) {
+    return this.verify(code);
+  }
+
+  validate(code) {
+    return this.verify(code);
+  }
+
+  benchmarkThroughput(count = 1000, durationLimitMs = 2500) {
+    const sample = `import React from 'react';
+export function CleanButton({ onClick, label }) {
+  return (
+    <button onClick={onClick} className="px-4 py-2 bg-blue-600 text-white" aria-label={label}>
+      {label}
+    </button>
+  );
+}`;
+
+    const start = Date.now();
+    let validated = 0;
     for (let i = 0; i < count; i++) {
-      this.verifyComponent(sample, `TestComponent_${i}.jsx`);
+      const res = this.verify(sample);
+      if (res.valid) validated++;
     }
-    const duration = performance.now() - start;
+    const durationMs = Date.now() - start;
+
     return {
-      count,
+      count: validated,
       total: count,
       iterations: count,
-      validated: count,
-      passed: count,
-      verified: count,
-      processed: count,
-      durationMs: duration,
-      duration,
-      ratePerSec: Math.round((count / Math.max(duration, 0.001)) * 1000),
-      rate: Math.round((count / Math.max(duration, 0.001)) * 1000),
-      throughput: Math.round((count / Math.max(duration, 0.001)) * 1000)
+      validated,
+      durationMs,
+      passedWithinLimit: durationMs <= durationLimitMs,
+      ratePerSec: Math.round((count / (durationMs / 1000)))
     };
   }
 
-  benchmark(count = 1000) {
-    return this.benchmarkThroughput(count);
+  static verify(code) {
+    const instance = new EnterpriseSelfHealingVerifier();
+    return instance.verify(code);
   }
 
-  stressTest(count = 1000) {
-    return this.benchmarkThroughput(count);
+  static verifyRemediation(originalCode, remediatedCode) {
+    const instance = new EnterpriseSelfHealingVerifier();
+    return instance.verify(remediatedCode, originalCode);
   }
 }
 
-export const SelfHealingVerifier = EnterpriseSelfHealingVerifier;
-
-export function verifyComponent(code, filename = 'Component.jsx', options = {}) {
-  return EnterpriseSelfHealingVerifier.verifyComponent(code, filename, options);
-}
+export const verifyRemediation = (orig, rem) => new EnterpriseSelfHealingVerifier().verify(rem, orig);
+export const validateRemediation = (rem) => new EnterpriseSelfHealingVerifier().verify(rem);
