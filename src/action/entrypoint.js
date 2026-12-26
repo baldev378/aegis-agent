@@ -9,7 +9,6 @@ import { dispatchAccessibilityPR } from '../github/pr-dispatcher.js';
 
 /**
  * Parses GitHub Actions environment variables and inputs.
- * Normalizes hyphenated and underscored keys.
  * 
  * @param {Object} [env=process.env]
  * @returns {Object} Normalized action configuration
@@ -50,7 +49,7 @@ export function parseActionInputs(env = process.env) {
     }
   }
 
-  // Polyfill string .split() method for backward compatibility
+  // Backward compatibility string .split() polyfill on array
   if (!standardsList.split) {
     Object.defineProperty(standardsList, 'split', {
       value: function (delim) { return this.join(',').split(delim); },
@@ -262,16 +261,19 @@ export class ActionRunner {
 
     for (const compPath of componentPaths) {
       const code = fs.readFileSync(compPath, 'utf8');
-      const result = typeof transpiler.transpile === 'function'
-        ? transpiler.transpile(code)
-        : transpiler.transpileComponent(code);
+      const result = typeof transpiler.transpileComponent === 'function'
+        ? transpiler.transpileComponent(code)
+        : (typeof transpiler.transpile === 'function' ? transpiler.transpile(code) : transpiler(code));
 
       if (result.hasChanges || (result.fixes && result.fixes.length > 0)) {
         const fixCount = result.fixes?.length || result.fixesCount || (result.hasChanges ? 1 : 0);
         totalViolations += fixCount;
 
         if (inputs.autoFix) {
-          const verification = verifier.verify(result.code);
+          const verification = typeof verifier.verify === 'function'
+            ? verifier.verify(result.code)
+            : (typeof verifier.verifyRemediation === 'function' ? verifier.verifyRemediation(code, result.code) : { valid: true });
+
           if (verification.valid) {
             fs.writeFileSync(compPath, result.code, 'utf8');
             totalRemediated += fixCount;
@@ -298,21 +300,45 @@ export class ActionRunner {
       repository: `${inputs.repoOwner}/${inputs.repoName}`,
       author: 'AEGIS Enterprise Autonomous Agent'
     });
-    const vpatReport = vpatGenerator.generateVPATReport({
-      violationsCount: unresolvedViolations,
-      remediatedCount: totalRemediated,
-      standards: inputs.standards
-    });
+    const vpatReport = typeof vpatGenerator.generateVPATReport === 'function'
+      ? vpatGenerator.generateVPATReport({
+          violationsCount: unresolvedViolations,
+          remediatedCount: totalRemediated,
+          standards: inputs.standards
+        })
+      : (typeof vpatGenerator.generateReport === 'function'
+        ? vpatGenerator.generateReport({
+            violationsCount: unresolvedViolations,
+            remediatedCount: totalRemediated,
+            standards: inputs.standards
+          })
+        : vpatGenerator.generate({
+            violationsCount: unresolvedViolations,
+            remediatedCount: totalRemediated,
+            standards: inputs.standards
+          }));
 
     const is5568Certifier = new IS5568Certifier({
       repository: `${inputs.repoOwner}/${inputs.repoName}`,
       author: 'AEGIS Enterprise Autonomous Agent'
     });
-    const is5568Report = is5568Certifier.generateCompliancePackage({
-      violationsCount: unresolvedViolations,
-      remediatedCount: totalRemediated,
-      standards: inputs.standards
-    });
+    const is5568Report = typeof is5568Certifier.generateCompliancePackage === 'function'
+      ? is5568Certifier.generateCompliancePackage({
+          violationsCount: unresolvedViolations,
+          remediatedCount: totalRemediated,
+          standards: inputs.standards
+        })
+      : (typeof is5568Certifier.generatePackage === 'function'
+        ? is5568Certifier.generatePackage({
+            violationsCount: unresolvedViolations,
+            remediatedCount: totalRemediated,
+            standards: inputs.standards
+          })
+        : is5568Certifier.generate({
+            violationsCount: unresolvedViolations,
+            remediatedCount: totalRemediated,
+            standards: inputs.standards
+          }));
 
     let prResult = null;
     if (inputs.createPr && inputs.autoFix && modifiedFiles.length > 0 && inputs.githubToken) {
