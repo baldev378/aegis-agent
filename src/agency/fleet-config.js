@@ -20,17 +20,19 @@ export class FleetConfig {
 
   addClient(client) {
     if (!client || typeof client !== 'object') return this;
-    const id = client.id || client.name?.toLowerCase().replace(/\s+/g, '-') || `client-${this._clients.size + 1}`;
+    const id = client.id || client.clientId || client.name?.toLowerCase().replace(/\s+/g, '-') || `client-${this._clients.size + 1}`;
     const monthlyRetainer = Number(client.monthlyRetainer ?? client.mrr ?? client.retainer ?? client.price ?? 500);
 
     const record = {
       id,
+      clientId: id,
       name: client.name || id,
       repo: client.repo || `agency/${id}`,
       branch: client.branch || 'main',
       modules: client.modules || ['a11y'],
       monthlyRetainer,
       mrr: monthlyRetainer,
+      retainer: monthlyRetainer,
       status: client.status || 'active',
       ...client
     };
@@ -39,10 +41,7 @@ export class FleetConfig {
     return this;
   }
 
-  registerClient(client) {
-    return this.addClient(client);
-  }
-
+  registerClient(client) { return this.addClient(client); }
   getClient(id) { return this._clients.get(id); }
   removeClient(id) { return this._clients.delete(id); }
   getClients() { return Array.from(this._clients.values()); }
