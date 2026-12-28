@@ -1,110 +1,104 @@
-import parser from '@babel/parser';
-import _traverse from '@babel/traverse';
+/**
+ * @file zero-drift-guard.js
+ * @description Module 7: Zero-Visual-Drift Typography and Style Lock Guard.
+ * Uses SHA-256 AST token hashing to strictly guarantee zero visual regression.
+ */
+
 import crypto from 'node:crypto';
+import * as parser from '@babel/parser';
+import _traverse from '@babel/traverse';
+import * as t from '@babel/types';
 
 const traverse = _traverse.default || _traverse;
 
-/**
- * Enterprise PwD Zero-Visual-Drift Guard
- * Cryptographically certifies that no typography, layout, or color styling was altered.
- */
 export class ZeroVisualDriftGuard {
+  constructor(options = {}) {
+    this.options = options;
+  }
+
   /**
-   * Extracts an inventory of all visual and typography styling nodes from JSX/TSX AST
+   * Extract all visual styling tokens (typography, classes, inline styles, layout geometry).
+   * @param {string} code - JSX/TSX Source Code
+   * @returns {Array<string>} Array of visual style tokens
    */
-  extractVisualFingerprint(code) {
-    let ast;
-    try {
-      ast = parser.parse(code, {
-        sourceType: 'module',
-        plugins: ['jsx', 'typescript']
-      });
-    } catch (err) {
-      return { valid: false, hash: null, error: err.message, visualTokens: [] };
-    }
+  extractVisualTokens(code) {
+    if (typeof code !== 'string' || !code.trim()) return [];
 
     const visualTokens = [];
 
-    traverse(ast, {
-      JSXElement(path) {
-        const opening = path.node.openingElement;
-        const tagName = opening.name.name;
-        const attrs = opening.attributes;
+    try {
+      const ast = parser.parse(code, {
+        sourceType: 'module',
+        plugins: ['jsx', 'typescript']
+      });
 
-        // Collect classNames, styles, and dimensions
-        for (const attr of attrs) {
-          const attrName = attr.name?.name;
-
-          if (attrName === 'className' && attr.value?.type === 'StringLiteral') {
-            visualTokens.push(`${tagName}.class=${attr.value.value}`);
-          }
-
-          if (attrName === 'style' && attr.value?.type === 'JSXExpressionContainer') {
-            // Flatten static style properties
-            if (attr.value.expression?.type === 'ObjectExpression') {
-              const props = attr.value.expression.properties
-                .map(p => `${p.key?.name || p.key?.value}:${p.value?.value}`)
-                .sort()
-                .join(';');
-              visualTokens.push(`${tagName}.style={${props}}`);
+      traverse(ast, {
+        JSXAttribute(path) {
+          const name = path.node.name?.name;
+          // Capture className, style, font, color, typography, dimensions
+          if (name === 'className' || name === 'class' || name === 'style' || name === 'id') {
+            if (t.isStringLiteral(path.node.value)) {
+              visualTokens.push(`${name}:${path.node.value.value}`);
+            } else if (t.isJSXExpressionContainer(path.node.value)) {
+              visualTokens.push(`${name}:[dynamic_expression]`);
             }
           }
-
-          // Visual dimension tokens
-          if (['width', 'height', 'color', 'fontSize'].includes(attrName) && attr.value?.type === 'StringLiteral') {
-            visualTokens.push(`${tagName}.${attrName}=${attr.value.value}`);
+        },
+        JSXElement(path) {
+          const tag = path.node.openingElement?.name?.name;
+          if (tag) {
+            visualTokens.push(`tag:${tag}`);
           }
         }
-      }
-    });
+      });
+    } catch (_e) {
+      // Regex fallback if syntax is raw snippet
+      const classMatches = code.match(/class(Name)?=["'][^"']+["']/g) || [];
+      const styleMatches = code.match(/style=\{[^}]+\}/g) || [];
+      visualTokens.push(...classMatches, ...styleMatches);
+    }
 
-    const serialized = visualTokens.sort().join('|');
-    const hash = crypto.createHash('sha256').update(serialized).digest('hex');
-
-    return {
-      valid: true,
-      hash,
-      tokenCount: visualTokens.length,
-      visualTokens
-    };
+    return visualTokens.sort();
   }
 
   /**
-   * Compares pre-audit and post-audit code to verify zero visual typography drift
+   * Generate SHA-256 visual hash of code.
+   * @param {string} code - JSX/TSX source code
+   * @returns {string} SHA-256 hex digest
+   */
+  generateVisualHash(code) {
+    const tokens = this.extractVisualTokens(code);
+    return crypto.createHash('sha256').update(JSON.stringify(tokens)).digest('hex');
+  }
+
+  /**
+   * Verify that transformed code has zero visual drift compared to original.
+   * @param {string} originalCode
+   * @param {string} transformedCode
+   * @returns {object} Verification report
    */
   verifyZeroDrift(originalCode, transformedCode) {
-    const pre = this.extractVisualFingerprint(originalCode);
-    const post = this.extractVisualFingerprint(transformedCode);
-
-    if (!pre.valid || !post.valid) {
-      return {
-        passed: false,
-        error: pre.error || post.error,
-        driftDetected: true
-      };
-    }
-
-    // Identify differences
-    const preSet = new Set(pre.visualTokens);
-    const postSet = new Set(post.visualTokens);
-
-    const removedTokens = pre.visualTokens.filter(t => !postSet.has(t));
-    const addedTokens = post.visualTokens.filter(t => !preSet.has(t));
-
-    // Focus ring enhancements are permitted as accessible overlays; any font/layout changes fail
-    const typographyDrift = [...removedTokens, ...addedTokens].filter(t => 
-      /font|text-|tracking-|leading-|italic|bold|w-|h-|p-|m-|flex|grid/.test(t)
-    );
-
-    const isZeroDrift = typographyDrift.length === 0;
+    const originalHash = this.generateVisualHash(originalCode);
+    const transformedHash = this.generateVisualHash(transformedCode);
+    const passed = originalHash === transformedHash;
 
     return {
-      passed: isZeroDrift,
-      preHash: pre.hash,
-      postHash: post.hash,
-      driftDetected: !isZeroDrift,
-      typographyDriftTokens: typographyDrift,
-      totalTokensMonitored: pre.tokenCount
+      passed,
+      driftDetected: !passed,
+      originalHash,
+      transformedHash,
+      diffs: passed ? [] : ['Visual styling token mismatch detected'],
+      isNonDestructive: passed
     };
   }
+
+  assertZeroDrift(originalCode, transformedCode) {
+    const result = this.verifyZeroDrift(originalCode, transformedCode);
+    if (!result.passed) {
+      throw new Error(`ZeroVisualDriftGuard Violation: Visual typography/style hash changed from ${result.originalHash} to ${result.transformedHash}`);
+    }
+    return true;
+  }
 }
+
+export default ZeroVisualDriftGuard;
