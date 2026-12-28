@@ -141,4 +141,31 @@ export class ShapeShifter {
   }
 }
 
+// Standalone Helper Functions
+const defaultShapeShifter = new ShapeShifter();
+
+export function classifyIntent(signals) {
+  return defaultShapeShifter.classifyIntent(signals);
+}
+
+export function registerVariant(id, stats) {
+  return defaultShapeShifter.registerVariant(id, stats);
+}
+
+export function selectVariant(intent, epsilon) {
+  return defaultShapeShifter.selectVariant(intent, epsilon);
+}
+
+export function calculateSignificance(controlStats, variantStats) {
+  return defaultShapeShifter.calculateSignificance(controlStats, variantStats);
+}
+
+export function injectVariant(code, variantId) {
+  return defaultShapeShifter.injectVariant(code, variantId);
+}
+
+export function optimize(code, opts) {
+  return defaultShapeShifter.optimize(code, opts);
+}
+
 export default ShapeShifter;
