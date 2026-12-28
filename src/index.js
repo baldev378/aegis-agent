@@ -12,7 +12,7 @@ import { VPATGenerator } from './compliance/vpat-generator.js';
 import { IS5568Certifier } from './compliance/is5568-certifier.js';
 
 import { ZeroVisualDriftGuard } from './agency/zero-drift-guard.js';
-import { ClientConfigManager } from './agency/fleet-config.js';
+import { ClientConfigManager, FleetConfigManager, FleetConfig } from './agency/fleet-config.js';
 import { FleetRunner } from './agency/fleet-runner.js';
 import { FleetReporter } from './agency/fleet-reporter.js';
 
@@ -25,6 +25,8 @@ export {
   IS5568Certifier,
   ZeroVisualDriftGuard,
   ClientConfigManager,
+  FleetConfigManager,
+  FleetConfig,
   FleetRunner,
   FleetReporter
 };
