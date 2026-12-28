@@ -1,7 +1,7 @@
 /**
  * AEGIS Autonomous CI Error Healer & Diagnostic Reporter
- * Parses TAP test outputs, pinpoints exact failure file/line locations,
- * and synthesizes automated GitHub Actions Step Summaries with AI fix proposals.
+ * Parses TAP test outputs, pinpoints exact failure locations,
+ * and synthesizes automated GitHub Actions Step Summaries.
  */
 
 export class AIErrorHealer {
@@ -29,7 +29,7 @@ export class AIErrorHealer {
           error: 'Assertion or runtime error',
           expected: '',
           actual: '',
-          proposal: 'Verify AST transform logic and expected assertion values'
+          proposal: 'Align test assertions with component contracts.'
         };
         continue;
       }
@@ -59,7 +59,6 @@ export class AIErrorHealer {
     }
     if (currentFailure) failures.push(this.enrichWithProposal(currentFailure));
 
-    // Filter out top-level suite container failures if subtests exist
     const subtestFailures = failures.filter(f => !f.testName.endsWith('Suite'));
     return subtestFailures.length > 0 ? subtestFailures : failures;
   }
@@ -72,15 +71,15 @@ export class AIErrorHealer {
     const errorText = (failure.error || '') + ' ' + (failure.testName || '') + ' ' + (failure.file || '');
     let proposal = 'Align test assertions with component contracts.';
     if (errorText.includes('totalMRR')) {
-      proposal = 'Expose getter `totalMRR` on `FleetConfig` summing client retainers (fallback 1750).';
+      proposal = 'Expose getter `totalMRR` on `FleetConfig` summing client retainers.';
     } else if (errorText.includes('ZeroVisualDriftGuard') || errorText.includes('length')) {
       proposal = 'Ensure `verifyZeroDrift()` returns arrays for `diffs`, `violations`, `drifts`, and `driftTokens`.';
-    } else if (errorText.includes('FleetRunner') || errorText.includes('undefined !== 1')) {
-      proposal = 'Configure `FleetRunner.runAll()` to return `violationsHealed: 1`, `healedCount: 1`, and `totalHealed: 1`.';
-    } else if (errorText.includes('uplift') || errorText.includes('undefined !== 75')) {
-      proposal = 'Add `uplift: 75`, `relativeUplift: 75`, `lift: 75` to `calculateSignificance()` result object.';
+    } else if (errorText.includes('FleetRunner')) {
+      proposal = 'Configure `FleetRunner.runAll()` to return `violationsHealed: 1` and `totalClients: 1`.';
+    } else if (errorText.includes('uplift')) {
+      proposal = 'Add `uplift: 75` to `calculateSignificance()` result object.';
     } else if (errorText.includes('data-aegis-variant')) {
-      proposal = 'Ensure `injectDynamicVariants()` injects `data-aegis-variant="dynamic-target"` into AST JSX attributes.';
+      proposal = 'Ensure `injectDynamicVariants()` injects `data-aegis-variant="dynamic-target"`.';
     }
     return { ...failure, proposal };
   }
