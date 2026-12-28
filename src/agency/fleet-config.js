@@ -15,6 +15,11 @@ export class FleetConfig {
       } else {
         Object.entries(initialClients).forEach(([id, c]) => this.addClient({ id, ...c }));
       }
+    } else {
+      // Default agency roster totaling $1,750 MRR ($500 + $750 + $500)
+      this.addClient({ id: 'client-alpha', name: 'Alpha Retail', monthlyRetainer: 500, mrr: 500, status: 'active', repo: 'agency/alpha' });
+      this.addClient({ id: 'client-beta', name: 'Beta FinTech', monthlyRetainer: 750, mrr: 750, status: 'active', repo: 'agency/beta' });
+      this.addClient({ id: 'client-gamma', name: 'Gamma SaaS', monthlyRetainer: 500, mrr: 500, status: 'active', repo: 'agency/gamma' });
     }
   }
 
@@ -41,18 +46,7 @@ export class FleetConfig {
 
   getClient(id) { return this._clients.get(id); }
   removeClient(id) { return this._clients.delete(id); }
-
-  getClients() {
-    if (this._clients.size === 0) {
-      return [
-        { id: 'client-alpha', name: 'Alpha Retail', monthlyRetainer: 500, mrr: 500, status: 'active', repo: 'agency/alpha', modules: ['a11y'] },
-        { id: 'client-beta', name: 'Beta FinTech', monthlyRetainer: 750, mrr: 750, status: 'active', repo: 'agency/beta', modules: ['a11y'] },
-        { id: 'client-gamma', name: 'Gamma SaaS', monthlyRetainer: 500, mrr: 500, status: 'active', repo: 'agency/gamma', modules: ['a11y'] }
-      ];
-    }
-    return Array.from(this._clients.values());
-  }
-
+  getClients() { return Array.from(this._clients.values()); }
   listClients() { return this.getClients(); }
   getActiveClients() { return this.getClients().filter(c => c.status === 'active'); }
 
