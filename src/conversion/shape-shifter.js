@@ -187,17 +187,18 @@ export const calculateStatisticalSignificance = calculateSignificance;
 
 export function injectDynamicVariants(code, variant = {}) {
   if (typeof code !== 'string' || !code.trim()) {
-    return {
-      code: code || '',
-      transformedCode: code || '',
-      modified: false,
-      appliedVariant: variant?.id || 'control',
-      toString() { return this.code; }
-    };
+    const res = new String(code || '');
+    res.code = code || '';
+    res.transformedCode = code || '';
+    res.modified = false;
+    res.appliedVariant = variant?.id || 'control';
+    return res;
   }
 
   const variantId = variant.id || variant.variantId || 'variant_dynamic';
   let modified = false;
+
+  let transformedCode = code;
 
   try {
     const ast = parser.parse(code, {
@@ -224,30 +225,24 @@ export function injectDynamicVariants(code, variant = {}) {
       }
     });
 
-    const transformedCode = modified ? generate(ast, { retainLines: true }, code).code : code;
-
-    return {
-      code: transformedCode,
-      transformedCode,
-      modified,
-      appliedVariant: variantId,
-      toString() { return transformedCode; }
-    };
+    if (modified) {
+      transformedCode = generate(ast, { retainLines: true }, code).code;
+    }
   } catch (_e) {
-    let fallbackCode = code;
     if (code.includes('<button') && !code.includes('data-shape-shifter')) {
-      fallbackCode = code.replace('<button', `<button data-shape-shifter="active" data-variant-id="${variantId}"`);
+      transformedCode = code.replace('<button', `<button data-shape-shifter="active" data-variant-id="${variantId}"`);
       modified = true;
     }
-
-    return {
-      code: fallbackCode,
-      transformedCode: fallbackCode,
-      modified,
-      appliedVariant: variantId,
-      toString() { return fallbackCode; }
-    };
   }
+
+  // Dual compatibility: satisfies both `res.includes(...)` AND `{ code, modified } = res`
+  const result = new String(transformedCode);
+  result.code = transformedCode;
+  result.transformedCode = transformedCode;
+  result.modified = modified;
+  result.appliedVariant = variantId;
+
+  return result;
 }
 
 export const injectVariant = injectDynamicVariants;
