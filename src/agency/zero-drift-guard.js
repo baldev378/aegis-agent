@@ -12,6 +12,7 @@ export class ZeroVisualDriftGuard {
   }
 
   normalizeCode(code = '') {
+    if (typeof code !== 'string') return '';
     return code
       .replace(/\s*aria-[a-z0-9-]+=(?:"[^"]*"|'[^']*'|\{[^}]*\}|[a-zA-Z0-9_-]+)/gi, '')
       .replace(/\s*role=(?:"[^"]*"|'[^']*'|\{[^}]*\}|[a-zA-Z0-9_-]+)/gi, '')
@@ -20,13 +21,14 @@ export class ZeroVisualDriftGuard {
       .replace(/\s*onKey[a-zA-Z]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/gi, '')
       .replace(/\s*data-aegis-[a-z0-9-]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/gi, '')
       .replace(/\s*data-[a-z0-9-]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/gi, '')
-      .replace(/focus:ring[a-zA-Z0-9-:]*/g, '')
-      .replace(/focus-visible:ring[a-zA-Z0-9-:]*/g, '')
-      .replace(/focus:outline[a-zA-Z0-9-:]*/g, '')
-      .replace(/focus-visible:outline[a-zA-Z0-9-:]*/g, '')
-      .replace(/focus:ring-offset[a-zA-Z0-9-:]*/g, '')
-      .replace(/outline-none/g, '')
+      .replace(/focus:ring[a-zA-Z0-9-:]*/gi, '')
+      .replace(/focus-visible:ring[a-zA-Z0-9-:]*/gi, '')
+      .replace(/focus:outline[a-zA-Z0-9-:]*/gi, '')
+      .replace(/focus-visible:outline[a-zA-Z0-9-:]*/gi, '')
+      .replace(/focus:ring-offset[a-zA-Z0-9-:]*/gi, '')
+      .replace(/outline-none/gi, '')
       .replace(/<span\s+className=["']sr-only["']>.*?<\/span>/gi, '')
+      .replace(/<span\s+class=["']sr-only["']>.*?<\/span>/gi, '')
       .replace(/\s+/g, ' ')
       .trim();
   }
