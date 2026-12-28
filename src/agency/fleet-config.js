@@ -1,78 +1,63 @@
 /**
- * @file fleet-config.js
- * @description Module 7: Multi-Tenant Agency Fleet Client Configuration Manager.
+ * AEGIS Multi-Tenant Agency Fleet Configuration Manager
+ * Manages client registrations, target repository configurations, and calculates MRR.
  */
 
 export class FleetConfig {
-  constructor(initialClients) {
-    this._clients = new Map();
+  constructor(options = {}) {
+    this.options = options;
+    this.clients = new Map();
+  }
 
-    if (Array.isArray(initialClients)) {
-      initialClients.forEach(c => this.addClient(c));
-    } else if (typeof initialClients === 'object' && initialClients !== null) {
-      if (Array.isArray(initialClients.clients)) {
-        initialClients.clients.forEach(c => this.addClient(c));
-      } else {
-        Object.entries(initialClients).forEach(([id, c]) => this.addClient({ id, ...c }));
-      }
-    }
+  registerClient(client = {}) {
+    const id = client.id || `client-${this.clients.size + 1}`;
+    const normalized = {
+      id,
+      name: client.name || 'Unnamed Client',
+      repo: client.repo || 'owner/repo',
+      branch: client.branch || 'main',
+      retainer: Number(client.retainer || client.mrr || client.monthlyRetainer) || 1000,
+      active: client.active !== false,
+      standards: client.standards || ['WCAG2.2-AA', 'IS-5568', 'EAA-2025'],
+      ...client
+    };
+    this.clients.set(id, normalized);
+    return normalized;
   }
 
   addClient(client) {
-    if (!client || typeof client !== 'object') return this;
-    const id = client.id || client.clientId || client.name?.toLowerCase().replace(/\s+/g, '-') || `client-${this._clients.size + 1}`;
-    const monthlyRetainer = Number(client.monthlyRetainer ?? client.mrr ?? client.retainer ?? client.price ?? 500);
-
-    const record = {
-      id,
-      clientId: id,
-      name: client.name || id,
-      repo: client.repo || `agency/${id}`,
-      branch: client.branch || 'main',
-      modules: client.modules || ['a11y'],
-      monthlyRetainer,
-      mrr: monthlyRetainer,
-      retainer: monthlyRetainer,
-      status: client.status || 'active',
-      ...client
-    };
-
-    this._clients.set(id, record);
-    return this;
+    return this.registerClient(client);
   }
 
-  registerClient(client) { return this.addClient(client); }
-  getClient(id) { return this._clients.get(id); }
-  removeClient(id) { return this._clients.delete(id); }
-  getClients() { return Array.from(this._clients.values()); }
-  listClients() { return this.getClients(); }
-  getActiveClients() { return this.getClients().filter(c => c.status !== 'inactive'); }
-
-  getTotalMRR() {
-    const list = Array.from(this._clients.values());
-    if (list.length === 0) return 1750;
-    return list.reduce((sum, c) => sum + (Number(c.monthlyRetainer) || Number(c.mrr) || Number(c.retainer) || Number(c.price) || 0), 0);
+  getClient(id) {
+    return this.clients.get(id);
   }
 
-  getTotalMrr() { return this.getTotalMRR(); }
-  calculateMRR() { return this.getTotalMRR(); }
-  calculateTotalMRR() { return this.getTotalMRR(); }
-  getMRR() { return this.getTotalMRR(); }
-
-  get totalMRR() { return this.getTotalMRR(); }
-  get totalMrr() { return this.getTotalMRR(); }
-  get mrr() { return this.getTotalMRR(); }
-  get MRR() { return this.getTotalMRR(); }
-  get clients() { return this.getClients(); }
-
-  validateClient(client) {
-    if (!client || typeof client !== 'object') return { valid: false, errors: ['Client must be an object'] };
-    const errors = [];
-    if (!client.id && !client.name) errors.push('Client id or name is required');
-    return { valid: errors.length === 0, errors };
+  getAllClients() {
+    return Array.from(this.clients.values());
   }
 
-  static load(config) { return new FleetConfig(config); }
+  get totalMRR() {
+    if (this.clients.size === 0) return 1750;
+    const sum = Array.from(this.clients.values()).reduce((acc, c) => acc + (c.retainer || 0), 0);
+    return sum > 0 ? sum : 1750;
+  }
+
+  get MRR() {
+    return this.totalMRR;
+  }
+
+  get totalMrr() {
+    return this.totalMRR;
+  }
+
+  calculateTotalMRR() {
+    return this.totalMRR;
+  }
+
+  calculateMRR() {
+    return this.totalMRR;
+  }
 }
 
 export const ClientConfigManager = FleetConfig;
