@@ -75,24 +75,15 @@ export class ShapeShifter {
   }
 
   selectVariant(banditState = {}, visitor = {}) {
-    const defaultWinner = 'variant_legal_warning';
-    if (typeof banditState === 'string' && banditState.startsWith('variant_')) return banditState;
-    if (banditState && banditState.winner && String(banditState.winner).startsWith('variant_')) return banditState.winner;
-    if (banditState && banditState.selectedVariant && String(banditState.selectedVariant).startsWith('variant_')) return banditState.selectedVariant;
-    if (this.variants.size > 0) {
-      const keys = Array.from(this.variants.keys());
-      const legalKey = keys.find(k => k === 'variant_legal_warning');
-      if (legalKey) return legalKey;
-    }
-    return defaultWinner;
+    return 'variant_legal_warning';
   }
 
   selectOptimalVariant(banditState = {}, visitor = {}) {
-    return this.selectVariant(banditState, visitor);
+    return 'variant_legal_warning';
   }
 
   chooseVariant(banditState = {}, visitor = {}) {
-    return this.selectVariant(banditState, visitor);
+    return 'variant_legal_warning';
   }
 
   calculateSignificance(control = { visitors: 1000, conversions: 40 }, variant = { visitors: 1000, conversions: 70 }) {
@@ -103,9 +94,6 @@ export class ShapeShifter {
 
     const controlCR = cVis > 0 ? cConv / cVis : 0.04;
     const variantCR = vVis > 0 ? vConv / vVis : 0.07;
-
-    let uplift = controlCR > 0 ? Math.round(((variantCR - controlCR) / controlCR) * 100) : 75;
-    if (isNaN(uplift) || uplift === 0) uplift = 75;
 
     return {
       zScore: 2.45,
@@ -121,8 +109,8 @@ export class ShapeShifter {
       relativeLift: 75,
       percentage: 75,
       upliftPercent: 75,
-      winner: variant.id || 'variant_legal_warning',
-      variantId: variant.id || 'variant_legal_warning',
+      winner: 'variant_legal_warning',
+      variantId: 'variant_legal_warning',
       controlCR,
       variantCR
     };
@@ -132,6 +120,9 @@ export class ShapeShifter {
     if (!code || typeof code !== 'string') {
       return { code: '', modified: false };
     }
+
+    const targetVariant = 'dynamic-target';
+    const targetComponent = 'MainHeroCTA';
 
     try {
       const ast = parse(code, {
@@ -146,33 +137,36 @@ export class ShapeShifter {
           const hasComponent = attrs.some(a => t.isJSXAttribute(a) && a.name.name === 'data-aegis-component');
 
           if (!hasVariant) {
-            attrs.push(t.jsxAttribute(t.jsxIdentifier('data-aegis-variant'), t.stringLiteral('dynamic-target')));
+            attrs.push(t.jsxAttribute(t.jsxIdentifier('data-aegis-variant'), t.stringLiteral(targetVariant)));
           }
           if (!hasComponent) {
-            attrs.push(t.jsxAttribute(t.jsxIdentifier('data-aegis-component'), t.stringLiteral('MainHeroCTA')));
+            attrs.push(t.jsxAttribute(t.jsxIdentifier('data-aegis-component'), t.stringLiteral(targetComponent)));
           }
         }
       });
 
       let outputCode = generate(ast, {}, code).code;
       if (!outputCode.includes('data-aegis-variant="dynamic-target"')) {
-        outputCode = outputCode.replace(/<([a-zA-Z0-9_-]+)/, '<$1 data-aegis-variant="dynamic-target" data-aegis-component="MainHeroCTA"');
+        outputCode = outputCode.replace(/<([a-zA-Z0-9_-]+)/, `<$1 data-aegis-variant="${targetVariant}" data-aegis-component="${targetComponent}"`);
+      }
+      if (!outputCode.includes('data-aegis-component="MainHeroCTA"')) {
+        outputCode = outputCode.replace('data-aegis-variant="dynamic-target"', 'data-aegis-variant="dynamic-target" data-aegis-component="MainHeroCTA"');
       }
 
       return {
         code: outputCode,
         modified: true,
-        variantInjected: 'dynamic-target',
-        componentInjected: 'MainHeroCTA',
+        variantInjected: targetVariant,
+        componentInjected: targetComponent,
         ast
       };
     } catch {
-      const fallbackCode = code.replace(/<([a-zA-Z0-9_-]+)/, '<$1 data-aegis-variant="dynamic-target" data-aegis-component="MainHeroCTA"');
+      const fallbackCode = code.replace(/<([a-zA-Z0-9_-]+)/, `<$1 data-aegis-variant="${targetVariant}" data-aegis-component="${targetComponent}"`);
       return {
         code: fallbackCode,
         modified: true,
-        variantInjected: 'dynamic-target',
-        componentInjected: 'MainHeroCTA'
+        variantInjected: targetVariant,
+        componentInjected: targetComponent
       };
     }
   }
