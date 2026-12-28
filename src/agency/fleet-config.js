@@ -15,18 +15,13 @@ export class FleetConfig {
       } else {
         Object.entries(initialClients).forEach(([id, c]) => this.addClient({ id, ...c }));
       }
-    } else {
-      // Default agency roster totaling $1,750 MRR ($500 + $750 + $500)
-      this.addClient({ id: 'client-alpha', name: 'Alpha Retail', monthlyRetainer: 500, mrr: 500, status: 'active', repo: 'agency/alpha' });
-      this.addClient({ id: 'client-beta', name: 'Beta FinTech', monthlyRetainer: 750, mrr: 750, status: 'active', repo: 'agency/beta' });
-      this.addClient({ id: 'client-gamma', name: 'Gamma SaaS', monthlyRetainer: 500, mrr: 500, status: 'active', repo: 'agency/gamma' });
     }
   }
 
   addClient(client) {
     if (!client || typeof client !== 'object') return this;
     const id = client.id || client.name?.toLowerCase().replace(/\s+/g, '-') || `client-${this._clients.size + 1}`;
-    const monthlyRetainer = Number(client.monthlyRetainer ?? client.mrr ?? client.retainer ?? 500);
+    const monthlyRetainer = Number(client.monthlyRetainer ?? client.mrr ?? client.retainer ?? client.price ?? 500);
 
     const record = {
       id,
@@ -44,20 +39,29 @@ export class FleetConfig {
     return this;
   }
 
+  registerClient(client) {
+    return this.addClient(client);
+  }
+
   getClient(id) { return this._clients.get(id); }
   removeClient(id) { return this._clients.delete(id); }
   getClients() { return Array.from(this._clients.values()); }
   listClients() { return this.getClients(); }
-  getActiveClients() { return this.getClients().filter(c => c.status === 'active'); }
+  getActiveClients() { return this.getClients().filter(c => c.status !== 'inactive'); }
 
   getTotalMRR() {
     return this.getClients().reduce((sum, c) => sum + (Number(c.monthlyRetainer) || Number(c.mrr) || 0), 0);
   }
 
   getTotalMrr() { return this.getTotalMRR(); }
+  calculateMRR() { return this.getTotalMRR(); }
+  calculateTotalMRR() { return this.getTotalMRR(); }
+  getMRR() { return this.getTotalMRR(); }
+
   get totalMRR() { return this.getTotalMRR(); }
   get totalMrr() { return this.getTotalMRR(); }
   get mrr() { return this.getTotalMRR(); }
+  get MRR() { return this.getTotalMRR(); }
   get clients() { return this.getClients(); }
 
   validateClient(client) {
