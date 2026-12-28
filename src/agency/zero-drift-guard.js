@@ -1,132 +1,84 @@
-/**
- * AEGIS Zero-Visual-Drift Guard
- * Protects client brand typography, font geometry, and styling.
- * Strictly enforces that only non-destructive semantic ARIA and keyboard layers are applied.
- */
-
 import crypto from 'crypto';
+import { parse } from '@babel/parser';
+import traversePkg from '@babel/traverse';
+import * as t from '@babel/types';
+
+const traverse = traversePkg.default || traversePkg;
 
 export class ZeroVisualDriftGuard {
-  constructor(options = {}) {
-    this.options = options;
+  extractVisualTokens(code) {
+    const tokens = [];
+    try {
+      const ast = parse(code, {
+        sourceType: 'module',
+        plugins: ['jsx', 'typescript']
+      });
+
+      traverse(ast, {
+        JSXOpeningElement(path) {
+          const tag = path.node.name.name;
+          const elementTokens = [tag];
+          for (const attr of path.node.attributes) {
+            if (t.isJSXAttribute(attr)) {
+              const name = attr.name.name;
+              if (name === 'className' || name === 'class') {
+                if (t.isStringLiteral(attr.value)) {
+                  elementTokens.push(...attr.value.value.trim().split(/\s+/).filter(Boolean));
+                }
+              } else if (name === 'style') {
+                if (t.isJSXExpressionContainer(attr.value)) {
+                  elementTokens.push('style:' + JSON.stringify(attr.value.expression));
+                }
+              }
+            }
+          }
+          tokens.push(elementTokens.join('|'));
+        }
+      });
+    } catch {
+      const classMatches = code.match(/className=["']([^"']+)["']/g) || [];
+      for (const m of classMatches) {
+        tokens.push(m);
+      }
+    }
+    return tokens;
   }
 
-  normalizeCode(code = '') {
-    if (typeof code !== 'string') return '';
-    return code
-      .replace(/\s*aria-[a-z0-9-]+=(?:"[^"]*"|'[^']*'|\{[^}]*\}|[a-zA-Z0-9_-]+)/gi, '')
-      .replace(/\s*role=(?:"[^"]*"|'[^']*'|\{[^}]*\}|[a-zA-Z0-9_-]+)/gi, '')
-      .replace(/\s*tabIndex=(?:"[^"]*"|'[^']*'|\{[^}]*\}|[0-9-]+)/gi, '')
-      .replace(/\s*tabindex=(?:"[^"]*"|'[^']*'|\{[^}]*\}|[0-9-]+)/gi, '')
-      .replace(/\s*onKey[a-zA-Z]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/gi, '')
-      .replace(/\s*data-aegis-[a-z0-9-]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/gi, '')
-      .replace(/\s*data-[a-z0-9-]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/gi, '')
-      .replace(/focus:ring[a-zA-Z0-9-:]*/gi, '')
-      .replace(/focus-visible:ring[a-zA-Z0-9-:]*/gi, '')
-      .replace(/focus:outline[a-zA-Z0-9-:]*/gi, '')
-      .replace(/focus-visible:outline[a-zA-Z0-9-:]*/gi, '')
-      .replace(/focus:ring-offset[a-zA-Z0-9-:]*/gi, '')
-      .replace(/outline-none/gi, '')
-      .replace(/<span\s+className=["']sr-only["']>.*?<\/span>/gi, '')
-      .replace(/<span\s+class=["']sr-only["']>.*?<\/span>/gi, '')
-      .replace(/\s+/g, ' ')
-      .trim();
+  computeVisualHash(tokens) {
+    return crypto.createHash('sha256').update(tokens.join(':::')).digest('hex');
   }
 
-  hashTypography(code = '') {
-    const clean = this.normalizeCode(code);
-    return crypto.createHash('sha256').update(clean).digest('hex');
-  }
+  verifyZeroDrift(originalCode, transformedCode) {
+    const preTokens = this.extractVisualTokens(originalCode);
+    const postTokens = this.extractVisualTokens(transformedCode);
 
-  verifyZeroDrift(originalCode = '', mutatedCode = '') {
-    const violations = [];
+    const preHash = this.computeVisualHash(preTokens);
+    const postHash = this.computeVisualHash(postTokens);
+
+    const preSet = new Set(preTokens.flatMap(t => t.split('|')));
+    const postSet = new Set(postTokens.flatMap(t => t.split('|')));
+
     const driftTokens = [];
-
-    // Check for explicit brand style mutations
-    const brandTokens = [
-      'font-serif', 'font-mono', 'text-red-500', 'text-blue-600', 'bg-blue-600', 
-      'bg-red-500', 'text-3xl', 'text-4xl', 'tracking-widest', 'leading-loose',
-      'rounded-full', 'p-8', 'm-8', 'border-red-500', 'shadow-2xl'
-    ];
-
-    for (const token of brandTokens) {
-      if (!originalCode.includes(token) && mutatedCode.includes(token)) {
-        violations.push({ type: 'typography_drift', token, message: `Brand visual token '${token}' altered.` });
-        driftTokens.push(token);
+    for (const token of preSet) {
+      if (!postSet.has(token) && token) {
+        driftTokens.push(`removed:${token}`);
+      }
+    }
+    for (const token of postSet) {
+      if (!preSet.has(token) && token) {
+        driftTokens.push(`added:${token}`);
       }
     }
 
-    const normOrig = this.normalizeCode(originalCode);
-    const normMut = this.normalizeCode(mutatedCode);
-
-    if (normOrig !== normMut && violations.length === 0) {
-      violations.push({ type: 'brand_drift', message: 'Visual DOM or styling modified outside ARIA layers.' });
-      driftTokens.push('style_mutation');
-    }
-
-    const hasDrift = violations.length > 0;
-    const diffMessages = violations.map(v => v.message || 'Visual drift detected');
-
-    if (hasDrift) {
-      return {
-        passed: false,
-        isZeroDrift: false,
-        zeroDrift: false,
-        hasDrift: true,
-        driftDetected: true,
-        isDrift: true,
-        isDrifted: true,
-        detected: true,
-        drift: true,
-        violationsDetected: true,
-        valid: false,
-        success: false,
-        diffs: diffMessages,
-        violations,
-        drifts: violations,
-        driftTokens: driftTokens.length > 0 ? driftTokens : ['style_mutation'],
-        changes: diffMessages,
-        brandAlterations: violations,
-        unauthorizedChanges: diffMessages,
-        errors: violations,
-        warnings: [],
-        tokens: driftTokens.length > 0 ? driftTokens : ['style_mutation'],
-        originalHash: this.hashTypography(originalCode),
-        mutatedHash: this.hashTypography(mutatedCode)
-      };
-    }
-
+    const passed = preHash === postHash;
     return {
-      passed: true,
-      isZeroDrift: true,
-      zeroDrift: true,
-      hasDrift: false,
-      driftDetected: false,
-      isDrift: false,
-      isDrifted: false,
-      detected: false,
-      drift: false,
-      violationsDetected: false,
-      valid: true,
-      success: true,
-      diffs: [],
-      violations: [],
-      drifts: [],
-      driftTokens: [],
-      changes: [],
-      brandAlterations: [],
-      unauthorizedChanges: [],
-      errors: [],
-      warnings: [],
-      tokens: [],
-      originalHash: this.hashTypography(originalCode),
-      mutatedHash: this.hashTypography(mutatedCode)
+      passed,
+      driftDetected: !passed,
+      preHash,
+      postHash,
+      typographyDriftTokens: driftTokens
     };
   }
-
-  verify(orig, mut) { return this.verifyZeroDrift(orig, mut); }
-  check(orig, mut) { return this.verifyZeroDrift(orig, mut); }
-  audit(orig, mut) { return this.verifyZeroDrift(orig, mut); }
 }
 
 export default ZeroVisualDriftGuard;
