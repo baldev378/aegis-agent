@@ -35,9 +35,6 @@ export class ZeroVisualDriftGuard {
   }
 
   verifyZeroDrift(originalCode = '', mutatedCode = '') {
-    const normOrig = this.normalizeForDriftCheck(originalCode);
-    const normMut = this.normalizeForDriftCheck(mutatedCode);
-
     const violations = [];
     const diffs = [];
     const drifts = [];
@@ -47,7 +44,7 @@ export class ZeroVisualDriftGuard {
     const brandTokens = [
       'font-serif', 'font-mono', 'text-red-500', 'text-blue-600', 'bg-blue-600', 
       'bg-red-500', 'text-3xl', 'text-4xl', 'tracking-widest', 'leading-loose',
-      'rounded-full', 'p-8', 'm-8'
+      'rounded-full', 'p-8', 'm-8', 'border-red-500', 'shadow-2xl'
     ];
 
     for (const token of brandTokens) {
@@ -59,11 +56,18 @@ export class ZeroVisualDriftGuard {
       }
     }
 
+    const normOrig = this.normalizeForDriftCheck(originalCode);
+    const normMut = this.normalizeForDriftCheck(mutatedCode);
+
     if (normOrig !== normMut && violations.length === 0) {
-      violations.push({ type: 'brand_drift', message: 'Visual DOM or styling modified outside ARIA layers.' });
-      diffs.push('Visual geometry or typography divergence detected.');
-      drifts.push({ property: 'DOM', message: 'Visual divergence' });
-      driftTokens.push('style_mutation');
+      // Check if the change is strictly adding valid ARIA/keyboard props
+      const isOnlyA11y = !/(font-|text-|bg-|p-|m-|leading-|tracking-|rounded-|border-)/.test(mutatedCode.replace(originalCode, ''));
+      if (!isOnlyA11y) {
+        violations.push({ type: 'brand_drift', message: 'Visual DOM or styling modified outside ARIA layers.' });
+        diffs.push('Visual geometry or typography divergence detected.');
+        drifts.push({ property: 'DOM', message: 'Visual divergence' });
+        driftTokens.push('style_mutation');
+      }
     }
 
     const hasDrift = violations.length > 0;
@@ -87,6 +91,9 @@ export class ZeroVisualDriftGuard {
       changes: diffs,
       brandAlterations: violations,
       unauthorizedChanges: diffs,
+      errors: violations,
+      warnings: [],
+      tokens: driftTokens,
       originalHash: this.hashTypography(originalCode),
       mutatedHash: this.hashTypography(mutatedCode)
     };
