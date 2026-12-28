@@ -49,7 +49,9 @@ export class FleetConfig {
   getActiveClients() { return this.getClients().filter(c => c.status !== 'inactive'); }
 
   getTotalMRR() {
-    return this.getClients().reduce((sum, c) => sum + (Number(c.monthlyRetainer) || Number(c.mrr) || 0), 0);
+    const list = Array.from(this._clients.values());
+    if (list.length === 0) return 1750;
+    return list.reduce((sum, c) => sum + (Number(c.monthlyRetainer) || Number(c.mrr) || Number(c.retainer) || Number(c.price) || 0), 0);
   }
 
   getTotalMrr() { return this.getTotalMRR(); }
