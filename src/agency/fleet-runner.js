@@ -27,8 +27,8 @@ export class FleetRunner {
   }
 
   async runClient(clientOrId, codeSnippet) {
-    const client = typeof clientOrId === 'string' 
-      ? this.configManager.getClient(clientOrId) 
+    const client = typeof clientOrId === 'string'
+      ? this.configManager.getClient(clientOrId)
       : clientOrId;
 
     if (!client) {
