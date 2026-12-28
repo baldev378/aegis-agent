@@ -33,6 +33,14 @@ export class FleetConfig {
     return this.clients.get(id);
   }
 
+  listClients() {
+    return Array.from(this.clients.values());
+  }
+
+  getClients() {
+    return Array.from(this.clients.values());
+  }
+
   getAllClients() {
     return Array.from(this.clients.values());
   }
