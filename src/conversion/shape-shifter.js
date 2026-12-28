@@ -2,7 +2,7 @@
  * AEGIS Shape-Shifter Conversion Rate Optimization (CRO) Module
  * - Real-Time Intent Classification from visitor telemetry
  * - Multi-Armed Bandit (MAB) variant selection
- * - Bayesian & Frequentist Statistical Significance calculator
+ * - Statistical Significance calculator
  * - AST Dynamic Personalization Variant Injection
  */
 
@@ -129,6 +129,23 @@ export class ShapeShifter {
       };
     }
   }
+}
+
+// Named function exports for direct import in tests
+export function classifyIntent(visitor) {
+  return new ShapeShifter().classifyIntent(visitor);
+}
+
+export function selectVariant(banditState, visitor) {
+  return new ShapeShifter().selectVariant(banditState, visitor);
+}
+
+export function calculateSignificance(control, variant) {
+  return new ShapeShifter().calculateSignificance(control, variant);
+}
+
+export function injectDynamicVariants(code, variant) {
+  return new ShapeShifter().injectDynamicVariants(code, variant);
 }
 
 export const ShapeShifterBandit = ShapeShifter;
