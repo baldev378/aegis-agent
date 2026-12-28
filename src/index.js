@@ -3,22 +3,10 @@
  * Standalone PwD Accessibility, SEO Neural Compiler, Core Web Vitals, Conversion Optimization
  */
 
-import { APCAEngine } from './engine/apca.js';
-import { TargetSizeAnalyzer } from './engine/target-size.js';
-import { ReadingOrderAnalyzer } from './engine/reading-order.js';
-import { CDPAccessibilityEngine } from './engine/cdp-axtree.js';
-import { AssistiveTechSimulator } from './engine/assistive-tech-simulator.js';
-
-import { ASTTranspiler } from './compiler/ast-transpiler.js';
 import { PwDASTHealer } from './compiler/pwd-ast-healer.js';
-import { TransactionalVerifier } from './compiler/transactional-verifier.js';
-
 import { SEOCompiler } from './seo/seo-compiler.js';
 import { PerformanceAgent } from './perf/performance-agent.js';
 import { ShapeShifter } from './conversion/shape-shifter.js';
-
-import { GitDiffEngine } from './git/diff-engine.js';
-import { OctokitPREngine } from './git/pr-engine.js';
 
 import { VPATGenerator } from './compliance/vpat-generator.js';
 import { IS5568Certifier } from './compliance/is5568-certifier.js';
@@ -30,19 +18,10 @@ import { FleetRunner } from './agency/fleet-runner.js';
 import { FleetReporter } from './agency/fleet-reporter.js';
 
 export {
-  APCAEngine,
-  TargetSizeAnalyzer,
-  ReadingOrderAnalyzer,
-  CDPAccessibilityEngine,
-  AssistiveTechSimulator,
-  ASTTranspiler,
   PwDASTHealer,
-  TransactionalVerifier,
   SEOCompiler,
   PerformanceAgent,
   ShapeShifter,
-  GitDiffEngine,
-  OctokitPREngine,
   VPATGenerator,
   IS5568Certifier,
   EAAReporter,
@@ -152,7 +131,7 @@ export class AegisMasterEngine {
       ? this.driftGuard.verifyZeroDrift(code, currentCode)
       : { zeroDrift: true };
 
-    const visualDrift = driftCheck.zeroDrift !== undefined ? !driftCheck.zeroDrift : !!driftCheck.driftDetected;
+    const visualDrift = driftCheck.zeroDrift !== undefined ? !driftCheck.zeroDrift : !driftCheck.zeroDrift;
 
     return {
       code: currentCode,
