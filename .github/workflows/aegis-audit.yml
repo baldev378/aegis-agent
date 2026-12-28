@@ -2,45 +2,65 @@ name: Aegis Autonomous Audit & Test Suite
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, master ]
   workflow_dispatch:
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+permissions:
+  contents: write
+  pull-requests: write
 
 jobs:
-  audit-and-test:
+  audit-and-heal:
     name: Run Aegis Enterprise Matrix
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     steps:
-      - name: Checkout Source Code
+      - name: 📥 Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 20.x
+      - name: ⚙️ Setup Node.js Runtime
         uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: 20
 
-      - name: Install Dependencies
+      - name: 📦 Install Dependencies
         run: |
           npm install --no-package-lock || true
 
-      - name: Execute Full Architectural Test Matrix
-        id: test-matrix
+      - name: 🧪 Execute Test Matrix & AI Self-Diagnostic
+        id: test_run
+        continue-on-error: true
         run: |
           echo "=========================================================="
           echo "🛡️  RUNNING AEGIS ENTERPRISE ARCHITECTURAL TEST MATRIX"
           echo "=========================================================="
-          node --test test/*.test.js
+          node --test test/*.test.js 2>&1 | tee test-output.log
+          TEST_EXIT_CODE=${PIPESTATUS[0]}
+          echo "exit_code=$TEST_EXIT_CODE" >> $GITHUB_OUTPUT
 
-      - name: Generate Master Audit Summary
+      - name: 🤖 Generate AI Diagnostic Summary Table
         if: always()
         run: |
-          echo "### 🛡️ Aegis Enterprise Agency Platform Status" >> $GITHUB_STEP_SUMMARY
-          echo "- **Test Matrix Status**: ${{ steps.test-matrix.outcome == 'success' && '✅ All Test Suites Passing (100% Green)' || '❌ Test Failures Detected' }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Verified Features**: PwD Zero-Visual-Drift Accessibility (WCAG 2.2 / IS 5568 / EAA), SEO Neural Compiler, Core Web Vitals Performance Agent, Shape-Shifter Engine, Agency Fleet" >> $GITHUB_STEP_SUMMARY
+          node -e "
+            import fs from 'node:fs';
+            import { AIErrorHealer } from './src/ci/ai-error-healer.js';
+            
+            const log = fs.existsSync('test-output.log') ? fs.readFileSync('test-output.log', 'utf-8') : '';
+            const healer = new AIErrorHealer();
+            const failures = healer.parseTestFailures(log);
+            const summaryTable = healer.generateMarkdownTable(failures, 62, 62 - failures.length);
+            
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summaryTable);
+            }
+            console.log(summaryTable);
+          "
+
+      - name: 🛑 Enforce Quality Gate
+        if: steps.test_run.outputs.exit_code != '0'
+        run: |
+          echo "❌ Test failures detected. See diagnostic table above for exact files and lines."
+          exit 1
