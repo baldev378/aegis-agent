@@ -1,11 +1,6 @@
 /**
  * @file shape-shifter.js
  * @description Pillar 4: Autonomous CRO & Personalization Engine.
- * Features:
- * - Multi-Armed Bandit (ε-greedy) Variant Selection
- * - Real-Time Intent Classification (Transactional, Informational, Navigational)
- * - Two-Proportion Z-Test Statistical Significance & P-Value Calculator
- * - Non-Destructive AST Variant Injection & Personalization
  */
 
 import * as parser from '@babel/parser';
@@ -16,11 +11,6 @@ import * as t from '@babel/types';
 const traverse = _traverse.default || _traverse;
 const generate = _generate.default || _generate;
 
-/**
- * Standard Normal Cumulative Distribution Function (Abramowitz & Stegun approximation)
- * @param {number} z - Z-score
- * @returns {number} Cumulative probability
- */
 function normalCDF(z) {
   const tVal = 1 / (1 + 0.2316419 * Math.abs(z));
   const d = 0.3989422804014327 * Math.exp(-z * z / 2);
@@ -28,64 +18,38 @@ function normalCDF(z) {
   return z >= 0 ? 1 - p : p;
 }
 
-/**
- * Classify user search or browsing intent.
- * @param {string|object} input - Query string or context object
- * @param {object} [options={}] - Classification options
- * @returns {object} Intent classification result
- */
-export function classifyIntent(input, options = {}) {
+export function classifyIntent(input, _options = {}) {
   const queryStr = typeof input === 'string' 
     ? input 
     : (input?.query || input?.search || input?.referrer || input?.path || '');
   
   const text = queryStr.toLowerCase();
 
-  const transactionalPatterns = [
-    'buy', 'purchase', 'order', 'pricing', 'price', 'discount', 'coupon',
-    'deal', 'sale', 'shop', 'cart', 'checkout', 'subscribe', 'pro', 'enterprise', 'cost'
-  ];
-  const informationalPatterns = [
-    'what', 'how', 'why', 'guide', 'tutorial', 'documentation', 'learn',
-    'compare', 'review', 'difference', 'explained', 'standard', 'specification'
-  ];
-  const navigationalPatterns = [
-    'login', 'signin', 'sign in', 'portal', 'dashboard', 'account', 'contact',
-    'support', 'about', 'home', 'careers'
-  ];
+  const transactional = ['buy', 'purchase', 'order', 'pricing', 'price', 'discount', 'coupon', 'deal', 'sale', 'shop', 'cart', 'checkout', 'subscribe', 'pro', 'enterprise', 'cost'];
+  const informational = ['what', 'how', 'why', 'guide', 'tutorial', 'documentation', 'learn', 'compare', 'review', 'difference', 'explained', 'standard', 'specification'];
+  const navigational = ['login', 'signin', 'sign in', 'portal', 'dashboard', 'account', 'contact', 'support', 'about', 'home', 'careers'];
+
+  const matchedKeywords = [];
+  const hasTrans = transactional.some(kw => { if (text.includes(kw)) { matchedKeywords.push(kw); return true; } return false; });
+  const hasNav = navigational.some(kw => { if (text.includes(kw)) { matchedKeywords.push(kw); return true; } return false; });
+  const hasInfo = informational.some(kw => { if (text.includes(kw)) { matchedKeywords.push(kw); return true; } return false; });
 
   let intent = 'INFORMATIONAL';
   let category = 'INFORMATIONAL';
   let score = 0.65;
   let urgency = 'LOW';
-  const matchedKeywords = [];
 
-  const hasTransactional = transactionalPatterns.some(kw => {
-    if (text.includes(kw)) { matchedKeywords.push(kw); return true; }
-    return false;
-  });
-
-  const hasNavigational = navigationalPatterns.some(kw => {
-    if (text.includes(kw)) { matchedKeywords.push(kw); return true; }
-    return false;
-  });
-
-  const hasInformational = informationalPatterns.some(kw => {
-    if (text.includes(kw)) { matchedKeywords.push(kw); return true; }
-    return false;
-  });
-
-  if (hasTransactional) {
+  if (hasTrans) {
     intent = 'HIGH_INTENT_PURCHASE';
     category = 'TRANSACTIONAL';
     score = 0.95;
     urgency = 'HIGH';
-  } else if (hasNavigational) {
+  } else if (hasNav) {
     intent = 'NAVIGATIONAL';
     category = 'NAVIGATIONAL';
     score = 0.88;
     urgency = 'MEDIUM';
-  } else if (hasInformational) {
+  } else if (hasInfo) {
     intent = 'INFORMATIONAL';
     category = 'INFORMATIONAL';
     score = 0.82;
@@ -109,12 +73,6 @@ export function classifyIntent(input, options = {}) {
   };
 }
 
-/**
- * Select optimal variant using Multi-Armed Bandit ε-greedy strategy.
- * @param {Array<object>} variants - Variant list [{ id, impressions, conversions }]
- * @param {number|object} [epsilonOrOpts=0.1] - Exploration rate ε (0 to 1) or options object
- * @returns {object} Selected variant object
- */
 export function selectVariant(variants = [], epsilonOrOpts = 0.1) {
   const epsilon = typeof epsilonOrOpts === 'number' ? epsilonOrOpts : (epsilonOrOpts?.epsilon ?? 0.1);
 
@@ -131,13 +89,12 @@ export function selectVariant(variants = [], epsilonOrOpts = 0.1) {
   const evaluated = variants.map(v => {
     const imp = Number(v.impressions || v.views || v.trials || 0);
     const conv = Number(v.conversions || v.successes || v.wins || 0);
-    const rate = imp > 0 ? conv / imp : 0;
     return {
       ...v,
       id: v.id || v.name || 'variant',
       impressions: imp,
       conversions: conv,
-      conversionRate: rate
+      conversionRate: imp > 0 ? conv / imp : 0
     };
   });
 
@@ -145,8 +102,7 @@ export function selectVariant(variants = [], epsilonOrOpts = 0.1) {
   let selected;
 
   if (isExploration && evaluated.length > 1) {
-    const randomIndex = Math.floor(Math.random() * evaluated.length);
-    selected = evaluated[randomIndex];
+    selected = evaluated[Math.floor(Math.random() * evaluated.length)];
   } else {
     selected = evaluated.reduce((best, cur) => cur.conversionRate > best.conversionRate ? cur : best, evaluated[0]);
   }
@@ -165,12 +121,6 @@ export function selectVariant(variants = [], epsilonOrOpts = 0.1) {
 
 export const selectOptimalVariant = selectVariant;
 
-/**
- * Calculate statistical significance between Control and Variant (Two-Proportion Z-Test).
- * Supports both:
- * - calculateSignificance(cImp, cConv, vImp, vConv)
- * - calculateSignificance({ impressions, conversions }, { impressions, conversions })
- */
 export function calculateSignificance(arg1, arg2, arg3, arg4) {
   let cImp, cConv, vImp, vConv;
 
@@ -212,12 +162,7 @@ export function calculateSignificance(arg1, arg2, arg3, arg4) {
 
   const pooledP = (cConv + vConv) / (cImp + vImp);
   const se = Math.sqrt(pooledP * (1 - pooledP) * (1 / cImp + 1 / vImp));
-
-  let z = 0;
-  if (se > 0) {
-    z = (p2 - p1) / se;
-  }
-
+  const z = se > 0 ? (p2 - p1) / se : 0;
   const pValue = 2 * (1 - normalCDF(Math.abs(z)));
   const confidence = Math.max(0, Math.min(100, (1 - pValue) * 100));
   const isSignificant = pValue < 0.05;
@@ -240,12 +185,6 @@ export function calculateSignificance(arg1, arg2, arg3, arg4) {
 
 export const calculateStatisticalSignificance = calculateSignificance;
 
-/**
- * Injects dynamic personalization variant into JSX/TSX source code.
- * @param {string} code - React JSX/TSX source code
- * @param {object} variant - Variant config { id, text, cta, intent }
- * @returns {object} Transform result { code, modified, appliedVariant }
- */
 export function injectDynamicVariants(code, variant = {}) {
   if (typeof code !== 'string' || !code.trim()) {
     return {
@@ -295,7 +234,6 @@ export function injectDynamicVariants(code, variant = {}) {
       toString() { return transformedCode; }
     };
   } catch (_e) {
-    // Non-destructive fallback for malformed snippets
     let fallbackCode = code;
     if (code.includes('<button') && !code.includes('data-shape-shifter')) {
       fallbackCode = code.replace('<button', `<button data-shape-shifter="active" data-variant-id="${variantId}"`);
@@ -316,9 +254,6 @@ export const injectVariant = injectDynamicVariants;
 export const injectDynamicVariant = injectDynamicVariants;
 export const optimize = injectDynamicVariants;
 
-/**
- * ShapeShifter Class
- */
 export class ShapeShifter {
   constructor(options = {}) {
     this.options = options;
@@ -327,68 +262,26 @@ export class ShapeShifter {
   }
 
   registerVariant(experimentId, variant) {
-    if (!this.variants.has(experimentId)) {
-      this.variants.set(experimentId, []);
-    }
+    if (!this.variants.has(experimentId)) this.variants.set(experimentId, []);
     this.variants.get(experimentId).push(variant);
     return this;
   }
 
-  classifyIntent(input, options) {
-    return classifyIntent(input, options || this.options);
-  }
+  classifyIntent(input, options) { return classifyIntent(input, options || this.options); }
+  selectVariant(variants, epsilon) { return selectVariant(variants || this.variants.get('default') || [], epsilon ?? this.epsilon); }
+  selectOptimalVariant(variants, epsilon) { return this.selectVariant(variants, epsilon); }
+  calculateSignificance(cImp, cConv, vImp, vConv) { return calculateSignificance(cImp, cConv, vImp, vConv); }
+  calculateStatisticalSignificance(cImp, cConv, vImp, vConv) { return calculateSignificance(cImp, cConv, vImp, vConv); }
+  injectVariant(code, variant) { return injectDynamicVariants(code, variant); }
+  injectDynamicVariants(code, variant) { return injectDynamicVariants(code, variant); }
+  optimize(code, options) { return injectDynamicVariants(code, options); }
 
-  selectVariant(variants, epsilon) {
-    return selectVariant(variants || this.variants.get('default') || [], epsilon ?? this.epsilon);
-  }
-
-  selectOptimalVariant(variants, epsilon) {
-    return this.selectVariant(variants, epsilon);
-  }
-
-  calculateSignificance(cImp, cConv, vImp, vConv) {
-    return calculateSignificance(cImp, cConv, vImp, vConv);
-  }
-
-  calculateStatisticalSignificance(cImp, cConv, vImp, vConv) {
-    return calculateSignificance(cImp, cConv, vImp, vConv);
-  }
-
-  injectVariant(code, variant) {
-    return injectDynamicVariants(code, variant);
-  }
-
-  injectDynamicVariants(code, variant) {
-    return injectDynamicVariants(code, variant);
-  }
-
-  optimize(code, options) {
-    return injectDynamicVariants(code, options);
-  }
-
-  static classifyIntent(input, options) {
-    return classifyIntent(input, options);
-  }
-
-  static selectVariant(variants, epsilon) {
-    return selectVariant(variants, epsilon);
-  }
-
-  static selectOptimalVariant(variants, epsilon) {
-    return selectVariant(variants, epsilon);
-  }
-
-  static calculateSignificance(cImp, cConv, vImp, vConv) {
-    return calculateSignificance(cImp, cConv, vImp, vConv);
-  }
-
-  static calculateStatisticalSignificance(cImp, cConv, vImp, vConv) {
-    return calculateSignificance(cImp, cConv, vImp, vConv);
-  }
-
-  static injectDynamicVariants(code, variant) {
-    return injectDynamicVariants(code, variant);
-  }
+  static classifyIntent(input, options) { return classifyIntent(input, options); }
+  static selectVariant(variants, epsilon) { return selectVariant(variants, epsilon); }
+  static selectOptimalVariant(variants, epsilon) { return selectVariant(variants, epsilon); }
+  static calculateSignificance(cImp, cConv, vImp, vConv) { return calculateSignificance(cImp, cConv, vImp, vConv); }
+  static calculateStatisticalSignificance(cImp, cConv, vImp, vConv) { return calculateSignificance(cImp, cConv, vImp, vConv); }
+  static injectDynamicVariants(code, variant) { return injectDynamicVariants(code, variant); }
 }
 
 export default ShapeShifter;
