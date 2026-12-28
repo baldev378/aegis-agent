@@ -8,12 +8,6 @@ export class FleetReporter {
     this.options = options;
   }
 
-  /**
-   * Generate monthly retainer compliance and billing statement.
-   * @param {object} client - Client config object
-   * @param {object} [auditResults={}] - Audit / healing results
-   * @returns {string} Markdown monthly statement
-   */
   generateMonthlyStatement(client = {}, auditResults = {}) {
     const name = client.name || client.id || 'Enterprise Client';
     const mrrRaw = client.monthlyRetainer ?? client.mrr ?? client.retainer ?? 500;
@@ -47,11 +41,7 @@ export class FleetReporter {
 *Generated automatically by Aegis Fleet Orchestrator.*`;
   }
 
-  /**
-   * Generate SVG compliance badge.
-   */
   generateComplianceBadge(client = {}, status = 'COMPLIANT') {
-    const clientName = client.name || client.id || 'Site';
     return `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="28" role="img" aria-label="Aegis: IS 5568 Compliant">
   <rect width="110" height="28" fill="#1e293b"/>
   <rect x="110" width="110" height="28" fill="#10b981"/>
@@ -60,9 +50,6 @@ export class FleetReporter {
 </svg>`;
   }
 
-  /**
-   * Generate agency-wide executive summary table.
-   */
   generateFleetSummary(fleetResults = {}) {
     const results = fleetResults.results || [];
     const totalMRR = fleetResults.totalMRR || 0;
