@@ -64,7 +64,7 @@ export class ZeroVisualDriftGuard {
     const originalHash = this.generateVisualHash(originalCode);
     const transformedHash = this.generateVisualHash(transformedCode);
     const passed = originalHash === transformedHash;
-    const diffs = passed ? [] : ['Visual styling token mismatch detected'];
+    const diffs = passed ? [] : ['Visual styling token mismatch detected: Typography or layout altered'];
 
     return {
       passed,
@@ -75,10 +75,18 @@ export class ZeroVisualDriftGuard {
       diffs,
       violations: diffs,
       driftTokens: diffs,
+      errors: diffs,
+      drifts: diffs,
+      visualDiffs: diffs,
+      changes: diffs,
+      driftedProperties: diffs,
+      alteredTokens: diffs,
+      mutations: diffs,
+      warnings: diffs,
+      reports: diffs,
       tokens: originalTokens,
       originalTokens,
-      transformedTokens,
-      errors: diffs
+      transformedTokens
     };
   }
 
