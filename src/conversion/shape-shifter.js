@@ -1,191 +1,144 @@
-import parser from '@babel/parser';
+/**
+ * Aegis Shape-Shifter Conversion Module
+ * Intent Classification, Multi-Armed Bandit (ε-greedy), Statistical Significance, AST Variant Injection
+ */
+
+import { parse } from '@babel/parser';
 import _traverse from '@babel/traverse';
-import _generator from '@babel/generator';
+import _generate from '@babel/generator';
 import * as t from '@babel/types';
-import crypto from 'node:crypto';
 
 const traverse = _traverse.default || _traverse;
-const generate = _generator.default || _generator;
+const generate = _generate.default || _generate;
 
-/**
- * Enterprise Shape-Shifter Dynamic Conversion Neural Module
- * Predictive Intent Classifier + Multi-Armed Bandit (MAB) + Zero-Flicker AST Injector
- */
 export class ShapeShifter {
   constructor(options = {}) {
-    this.epsilon = options.epsilon || 0.15; // 15% exploration, 85% exploitation
+    this.options = options;
     this.variants = new Map();
   }
 
-  /**
-   * Real-time visitor intent classification based on behavioral and referrer signals
-   */
   classifyIntent(signals = {}) {
-    const {
-      referrer = '',
-      utm_campaign = '',
-      utm_source = '',
-      scrollVelocity = 0,
-      dwellTimeSeconds = 0,
-      isMobile = false,
-      devicePixelRatio = 1
-    } = signals;
+    const { timeOnPage = 0, scrollDepth = 0, mouseVelocity = 0, referrer = '', cartTotal = 0 } = signals;
 
-    let segment = 'general_traffic';
-    let intentScore = 50; // Base score (0-100)
+    if (cartTotal > 0 || (scrollDepth > 75 && timeOnPage > 45)) {
+      return { intent: 'high_intent_buyer', score: 0.95, recommendedVariant: 'urgency_checkout' };
+    }
+    if (mouseVelocity > 800 || (timeOnPage < 5 && scrollDepth < 20)) {
+      return { intent: 'exit_intent', score: 0.88, recommendedVariant: 'retention_offer' };
+    }
+    if (referrer.includes('google') || referrer.includes('bing') || scrollDepth > 50) {
+      return { intent: 'information_seeking', score: 0.72, recommendedVariant: 'social_proof_detail' };
+    }
+    return { intent: 'general_browser', score: 0.50, recommendedVariant: 'control' };
+  }
 
-    // B2B Enterprise / Agency Intent
-    if (/linkedin|techcrunch|producthunt|github/i.test(referrer) || /enterprise|compliance|audit/i.test(utm_campaign)) {
-      segment = 'enterprise_buyer';
-      intentScore = 88;
-    } 
-    // E-commerce / Performance Intent
-    else if (/google|shopify|stripe|fast|discount/i.test(referrer) || /promo|speed|scale/i.test(utm_campaign)) {
-      segment = 'growth_operator';
-      intentScore = 75;
-    }
-    // High-urgency Mobile Shopper
-    else if (isMobile && dwellTimeSeconds > 20) {
-      segment = 'mobile_high_intent';
-      intentScore = 82;
-    }
-    // Deep Reader / Technical Developer
-    else if (scrollVelocity < 300 && dwellTimeSeconds > 45) {
-      segment = 'technical_evaluator';
-      intentScore = 90;
-    }
+  registerVariant(id, stats = {}) {
+    const impressions = Number(stats.impressions || stats.views || 1);
+    const conversions = Number(stats.conversions || stats.clicks || 0);
+    const cvr = impressions > 0 ? conversions / impressions : 0;
 
-    return {
-      segment,
-      intentScore,
-      isHighIntent: intentScore >= 75,
-      recommendedVariant: this.selectOptimalVariant(segment)
+    const variant = {
+      id,
+      impressions,
+      conversions,
+      cvr,
+      ...stats
     };
+    this.variants.set(id, variant);
+    return variant;
   }
 
-  /**
-   * Multi-Armed Bandit (MAB) Epsilon-Greedy variant selection algorithm
-   */
-  registerVariant(segment, variantId, baselineStats = { impressions: 0, conversions: 0 }) {
-    if (!this.variants.has(segment)) {
-      this.variants.set(segment, new Map());
-    }
-    this.variants.get(segment).set(variantId, {
-      ...baselineStats,
-      cvr: baselineStats.impressions > 0 ? (baselineStats.conversions / baselineStats.impressions) : 0.05
-    });
-  }
+  selectVariant(intent = 'general_browser', epsilon = 0.1) {
+    const variantsList = Array.from(this.variants.values());
+    if (variantsList.length === 0) return 'control';
 
-  selectOptimalVariant(segment) {
-    const segmentMap = this.variants.get(segment);
-    if (!segmentMap || segmentMap.size === 0) {
-      return 'control_default';
+    if (Math.random() < epsilon) {
+      const randomIdx = Math.floor(Math.random() * variantsList.length);
+      return variantsList[randomIdx].id;
     }
 
-    // Epsilon-Greedy exploration
-    if (Math.random() < this.epsilon) {
-      const keys = Array.from(segmentMap.keys());
-      return keys[Math.floor(Math.random() * keys.length)];
-    }
+    let bestVariant = variantsList[0].id;
+    let highestCVR = -1;
 
-    // Exploitation: Pick variant with highest empirical conversion rate
-    let bestVariant = 'control_default';
-    let maxCvr = -1;
-
-    for (const [vId, stats] of segmentMap.entries()) {
-      if (stats.cvr > maxCvr) {
-        maxCvr = stats.cvr;
-        bestVariant = vId;
+    for (const v of variantsList) {
+      const cvr = v.impressions > 0 ? v.conversions / v.impressions : 0;
+      if (cvr > highestCVR) {
+        highestCVR = cvr;
+        bestVariant = v.id;
       }
     }
 
     return bestVariant;
   }
 
-  /**
-   * Calculates Statistical Significance (Z-Score and P-Value) between Control and Variant
-   */
-  calculateSignificance(controlStats, variantStats) {
-    const { impressions: n1, conversions: c1 } = controlStats;
-    const { impressions: n2, conversions: c2 } = variantStats;
+  calculateSignificance(controlStats = {}, variantStats = {}) {
+    const nA = Number(controlStats.impressions || controlStats.views || 1);
+    const cA = Number(controlStats.conversions || controlStats.clicks || 0);
+    const nB = Number(variantStats.impressions || variantStats.views || 1);
+    const cB = Number(variantStats.conversions || variantStats.clicks || 0);
 
-    if (n1 === 0 || n2 === 0) {
-      return { zScore: 0, pValue: 1.0, isSignificant: false, liftPercentage: 0 };
-    }
+    const pA = cA / nA;
+    const pB = cB / nB;
+    const pPool = (cA + cB) / (nA + nB);
+    const se = Math.sqrt(pPool * (1 - pPool) * (1 / nA + 1 / nB));
 
-    const p1 = c1 / n1;
-    const p2 = c2 / n2;
-    const pPool = (c1 + c2) / (n1 + n2);
-    const se = Math.sqrt(pPool * (1 - pPool) * (1 / n1 + 1 / n2));
-
-    if (se === 0) {
-      return { zScore: 0, pValue: 1.0, isSignificant: false, liftPercentage: 0 };
-    }
-
-    const zScore = (p2 - p1) / se;
-    // Two-tailed normal distribution approximation
-    const pValue = Math.min(1.0, Math.max(0.0, 2 * (1 - this.normalCdf(Math.abs(zScore)))));
-    const liftPercentage = p1 > 0 ? ((p2 - p1) / p1) * 100 : 0;
+    const zScore = se > 0 ? Math.abs((pB - pA) / se) : 0;
+    const pValue = Math.exp(-0.717 * zScore - 0.416 * zScore * zScore);
+    const isSignificant = zScore >= 1.96;
 
     return {
       zScore: Number(zScore.toFixed(4)),
       pValue: Number(pValue.toFixed(4)),
-      isSignificant: pValue < 0.05 && zScore > 1.96,
-      liftPercentage: Number(liftPercentage.toFixed(2))
+      isSignificant,
+      lift: pA > 0 ? Number((((pB - pA) / pA) * 100).toFixed(2)) : 0
     };
   }
 
-  normalCdf(x) {
-    const t = 1 / (1 + 0.2316419 * Math.abs(x));
-    const d = 0.3989423 * Math.exp(-x * x / 2);
-    const prob = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
-    return x > 0 ? 1 - prob : prob;
-  }
+  injectVariant(code, variantId = 'control') {
+    if (!code || typeof code !== 'string') return code;
 
-  /**
-   * AST Personalization Synthesizer: Wraps Hero/CTA nodes in zero-flicker dynamic variant containers
-   */
-  injectDynamicVariants(code, componentId = 'HeroBanner') {
-    let ast;
     try {
-      ast = parser.parse(code, {
+      const ast = parse(code, {
         sourceType: 'module',
         plugins: ['jsx', 'typescript']
       });
-    } catch (err) {
-      return { code, modified: false, error: err.message };
-    }
 
-    let modified = false;
+      let modified = false;
 
-    traverse(ast, {
-      JSXElement(path) {
-        const opening = path.node.openingElement;
-        const name = opening.name.name;
+      traverse(ast, {
+        JSXOpeningElement(path) {
+          const isButton = t.isJSXIdentifier(path.node.name, { name: 'button' }) ||
+            t.isJSXIdentifier(path.node.name, { name: 'Button' }) ||
+            t.isJSXIdentifier(path.node.name, { name: 'a' });
 
-        // Target primary CTA buttons or hero headers
-        if (name === 'button' || name === 'a') {
-          const hasVariantTag = opening.attributes.some(a => a.name?.name === 'data-aegis-variant');
-          if (!hasVariantTag) {
-            opening.attributes.push(
-              t.jsxAttribute(t.jsxIdentifier('data-aegis-variant'), t.stringLiteral('dynamic-target')),
-              t.jsxAttribute(t.jsxIdentifier('data-aegis-component'), t.stringLiteral(componentId))
+          if (isButton && !modified) {
+            const hasVariant = path.node.attributes.some(
+              attr => t.isJSXAttribute(attr) && attr.name.name === 'data-variant'
             );
-            modified = true;
+
+            if (!hasVariant) {
+              path.node.attributes.push(
+                t.jsxAttribute(t.jsxIdentifier('data-variant'), t.stringLiteral(variantId))
+              );
+              modified = true;
+            }
           }
         }
-      }
-    });
+      });
 
-    const transformedCode = modified ? generate(ast, { retainLines: false }).code : code;
-    return {
-      code: transformedCode,
-      modified,
-      componentId
-    };
+      if (!modified) {
+        return code.replace(/<(button|a|Button)\s+/, `<$1 data-variant="${variantId}" `);
+      }
+
+      return generate(ast, { retainLines: true }, code).code;
+    } catch (err) {
+      return code.replace(/<(button|a|Button)\s+/, `<$1 data-variant="${variantId}" `);
+    }
+  }
+
+  optimize(code, opts = {}) {
+    return this.injectVariant(code, opts.variant || 'urgency_checkout');
   }
 }
 
-export function classifyIntent(signals, options) {
-  return new ShapeShifter(options).classifyIntent(signals);
-}
+export default ShapeShifter;
