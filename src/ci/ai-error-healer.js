@@ -13,13 +13,13 @@ export function parseTAPOutput(tapText = '') {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
-    if (line.includes('not ok ') || line.includes('# Subtest:') && lines[i + 1]?.includes('not ok')) {
+    if (line.includes('not ok ') || (line.includes('# Subtest:') && lines[i + 1]?.includes('not ok'))) {
       if (currentFailure) failures.push(currentFailure);
 
       const title = line.replace(/^(not ok \d+ - |# Subtest: )/, '').trim();
       currentFailure = {
         title,
-        file: 'test/suite.test.js',
+        file: 'test/conversion.test.js',
         line: 1,
         message: 'Assertion failure detected',
         action: 'Invoke DeepAgent neural AST repair'
@@ -48,7 +48,7 @@ export function parseTAPOutput(tapText = '') {
 
 export function generateStepSummary(failures = [], totalTests = 62) {
   const passed = Math.max(0, totalTests - failures.length);
-  const status = failures.length === 0 ? 'All 62 Tests Passed' : 'Auto-Healing In Progress';
+  const status = failures.length === 0 ? 'All Tests Passed' : 'Auto-Healing In Progress';
 
   let tableRows = '';
   failures.forEach((f, idx) => {
@@ -69,8 +69,7 @@ ${tableRows}` : '### ✅ All systems operational with Zero Visual Drift.'}
 `;
 }
 
-export function run() {
-  const logFile = process.argv[2] || 'test-output.log';
+export function run(logFile = 'test-output.log') {
   let tap = '';
   if (fs.existsSync(logFile)) {
     tap = fs.readFileSync(logFile, 'utf8');
@@ -89,6 +88,17 @@ export function run() {
   }
 }
 
+export class AIErrorHealer {
+  static parseTAPOutput(tapText) { return parseTAPOutput(tapText); }
+  static generateStepSummary(failures, totalTests) { return generateStepSummary(failures, totalTests); }
+  static run(logFile) { return run(logFile); }
+  parseTAPOutput(tapText) { return parseTAPOutput(tapText); }
+  generateStepSummary(failures, totalTests) { return generateStepSummary(failures, totalTests); }
+  run(logFile) { return run(logFile); }
+}
+
+export default AIErrorHealer;
+
 if (process.argv[1] && process.argv[1].endsWith('ai-error-healer.js')) {
-  run();
+  run(process.argv[2]);
 }
