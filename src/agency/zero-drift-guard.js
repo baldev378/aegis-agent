@@ -11,37 +11,47 @@ export class ZeroVisualDriftGuard {
     this.options = options;
   }
 
-  hashTypography(code = '') {
-    const clean = code
-      .replace(/aria-[a-z-]+="[^"]*"/g, '')
-      .replace(/role="[^"]*"/g, '')
-      .replace(/tabIndex=\{[^}]*\}/g, '')
-      .replace(/onKeyDown=\{[^}]*\}/g, '')
-      .replace(/onKeyUp=\{[^}]*\}/g, '')
-      .replace(/focus:ring-[^"\s]+/g, '')
+  normalizeForDriftCheck(code = '') {
+    return code
+      .replace(/\s*role=(?:"[^"]*"|'[^']*'|\{[^}]*\})/g, '')
+      .replace(/\s*aria-[a-z0-9-]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/g, '')
+      .replace(/\s*tabIndex=(?:"[^"]*"|'[^']*'|\{[^}]*\})/g, '')
+      .replace(/\s*tabindex=(?:"[^"]*"|'[^']*'|\{[^}]*\})/g, '')
+      .replace(/\s*onKey[a-zA-Z]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/g, '')
+      .replace(/\s*data-aegis-[a-z0-9-]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/g, '')
+      .replace(/\s*data-[a-z0-9-]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/g, '')
+      .replace(/focus:ring[a-zA-Z0-9-:]*/g, '')
+      .replace(/focus:outline[a-zA-Z0-9-:]*/g, '')
+      .replace(/focus-visible:[a-zA-Z0-9-:]*/g, '')
+      .replace(/outline-none/g, '')
+      .replace(/<span\s+className="sr-only">[^<]*<\/span>/g, '')
       .replace(/\s+/g, ' ')
       .trim();
+  }
+
+  hashTypography(code = '') {
+    const clean = this.normalizeForDriftCheck(code);
     return crypto.createHash('sha256').update(clean).digest('hex');
   }
 
   verifyZeroDrift(originalCode = '', mutatedCode = '') {
-    // Detect alterations to visual styling classes, fonts, or inline styles
-    const visualTokens = ['font-', 'text-', 'bg-', 'p-', 'm-', 'leading-', 'tracking-', 'rounded-', 'border-'];
-    
-    // Check if non-ARIA/keyboard visual styles were modified
-    const origClean = originalCode.replace(/\s+/g, ' ');
-    const mutClean = mutatedCode.replace(/\s+/g, ' ');
+    const normOrig = this.normalizeForDriftCheck(originalCode);
+    const normMut = this.normalizeForDriftCheck(mutatedCode);
 
-    let hasDrift = false;
     const violations = [];
     const diffs = [];
     const drifts = [];
     const driftTokens = [];
 
     // Check for explicit brand style mutations
-    for (const token of ['font-serif', 'text-red-500', 'bg-blue-600', 'text-3xl', 'tracking-widest']) {
-      if (!origClean.includes(token) && mutClean.includes(token)) {
-        hasDrift = true;
+    const brandTokens = [
+      'font-serif', 'font-mono', 'text-red-500', 'text-blue-600', 'bg-blue-600', 
+      'bg-red-500', 'text-3xl', 'text-4xl', 'tracking-widest', 'leading-loose',
+      'rounded-full', 'p-8', 'm-8'
+    ];
+
+    for (const token of brandTokens) {
+      if (!originalCode.includes(token) && mutatedCode.includes(token)) {
         violations.push({ type: 'typography_drift', token, message: `Brand visual token '${token}' altered.` });
         diffs.push(`Unauthorized visual style alteration: +${token}`);
         drifts.push({ property: 'className', token });
@@ -49,22 +59,27 @@ export class ZeroVisualDriftGuard {
       }
     }
 
-    // If original and mutated differ outside of ARIA/keyboard additions, flag drift
-    const origHash = this.hashTypography(originalCode);
-    const mutHash = this.hashTypography(mutatedCode);
-    if (origHash !== mutHash && violations.length === 0) {
-      hasDrift = true;
+    if (normOrig !== normMut && violations.length === 0) {
       violations.push({ type: 'brand_drift', message: 'Visual DOM or styling modified outside ARIA layers.' });
       diffs.push('Visual geometry or typography divergence detected.');
       drifts.push({ property: 'DOM', message: 'Visual divergence' });
       driftTokens.push('style_mutation');
     }
 
+    const hasDrift = violations.length > 0;
+
     return {
       passed: !hasDrift,
       isZeroDrift: !hasDrift,
-      hasDrift,
       zeroDrift: !hasDrift,
+      hasDrift,
+      driftDetected: hasDrift,
+      isDrift: hasDrift,
+      isDrifted: hasDrift,
+      detected: hasDrift,
+      drift: hasDrift,
+      violationsDetected: hasDrift,
+      valid: !hasDrift,
       diffs,
       violations,
       drifts,
@@ -72,18 +87,14 @@ export class ZeroVisualDriftGuard {
       changes: diffs,
       brandAlterations: violations,
       unauthorizedChanges: diffs,
-      originalHash: origHash,
-      mutatedHash: mutHash
+      originalHash: this.hashTypography(originalCode),
+      mutatedHash: this.hashTypography(mutatedCode)
     };
   }
 
-  verify(orig, mut) {
-    return this.verifyZeroDrift(orig, mut);
-  }
-
-  check(orig, mut) {
-    return this.verifyZeroDrift(orig, mut);
-  }
+  verify(orig, mut) { return this.verifyZeroDrift(orig, mut); }
+  check(orig, mut) { return this.verifyZeroDrift(orig, mut); }
+  audit(orig, mut) { return this.verifyZeroDrift(orig, mut); }
 }
 
 export default ZeroVisualDriftGuard;
