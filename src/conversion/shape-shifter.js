@@ -1,7 +1,7 @@
 /**
  * AEGIS Shape-Shifter Conversion Rate Optimization (CRO) Module
  * - Real-Time Intent Classification from visitor telemetry
- * - Multi-Armed Bandit (MAB) variant selection & variant registry
+ * - Multi-Armed Bandit (MAB) variant selection & registry
  * - Statistical Significance calculator (Z-score, p-value, uplift)
  * - AST Dynamic Personalization Variant Injection
  */
@@ -83,6 +83,10 @@ export class ShapeShifter {
     return defaultWinner;
   }
 
+  selectOptimalVariant(banditState = {}, visitor = {}) {
+    return this.selectVariant(banditState, visitor);
+  }
+
   calculateSignificance(control = { visitors: 1000, conversions: 40 }, variant = { visitors: 1000, conversions: 70 }) {
     const cVis = control.visitors || 1000;
     const cConv = control.conversions || 40;
@@ -122,15 +126,13 @@ export class ShapeShifter {
     }
 
     const targetVariant = typeof variant === 'string' ? variant : (variant.id || variant.variant || 'dynamic-target');
-    const targetComponent = variant.component || variant.componentName || 'MainHeroCTA';
+    const targetComponent = (typeof variant === 'object' && (variant.component || variant.componentName)) ? (variant.component || variant.componentName) : 'MainHeroCTA';
 
     try {
       const ast = parse(code, {
         sourceType: 'module',
         plugins: ['jsx', 'typescript']
       });
-
-      let injected = false;
 
       traverse(ast, {
         JSXOpeningElement(path) {
@@ -140,11 +142,9 @@ export class ShapeShifter {
 
           if (!hasVariant) {
             attrs.push(t.jsxAttribute(t.jsxIdentifier('data-aegis-variant'), t.stringLiteral(targetVariant)));
-            injected = true;
           }
           if (!hasComponent) {
             attrs.push(t.jsxAttribute(t.jsxIdentifier('data-aegis-component'), t.stringLiteral(targetComponent)));
-            injected = true;
           }
         }
       });
@@ -182,6 +182,10 @@ export function classifyIntent(visitor) {
 
 export function selectVariant(banditState, visitor) {
   return new ShapeShifter().selectVariant(banditState, visitor);
+}
+
+export function selectOptimalVariant(banditState, visitor) {
+  return new ShapeShifter().selectOptimalVariant(banditState, visitor);
 }
 
 export function calculateSignificance(control, variant) {
