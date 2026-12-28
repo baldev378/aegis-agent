@@ -7,7 +7,7 @@ import path from 'node:path';
 
 export class ClientConfigManager {
   constructor(config = {}) {
-    this.clients = new Map();
+    this._clients = new Map();
     this.config = typeof config === 'object' && config !== null ? config : {};
 
     if (typeof config === 'string') {
@@ -27,19 +27,31 @@ export class ClientConfigManager {
 
   registerClient(client) {
     if (!client) return null;
-    const id = client.id || client.name || `client-${this.clients.size + 1}`;
+    const id = client.id || client.name || `client-${this._clients.size + 1}`;
+    const monthlyRetainer = Number(
+      client.monthlyRetainer !== undefined ? client.monthlyRetainer :
+      client.retainerMonthly !== undefined ? client.retainerMonthly :
+      client.mrr !== undefined ? client.mrr : 500
+    );
+
     const clientObj = {
       id,
       name: client.name || id,
       repo: client.repo || client.repository || '',
       path: client.path || client.dir || '.',
       tier: client.tier || 'standard',
-      retainerMonthly: Number(client.retainerMonthly || client.mrr || client.monthlyRetainer || 500),
-      mrr: Number(client.mrr || client.retainerMonthly || client.monthlyRetainer || 500),
+      monthlyRetainer,
+      retainerMonthly: monthlyRetainer,
+      mrr: monthlyRetainer,
       modules: client.modules || { accessibility: true, seo: false, performance: false, conversion: false },
       ...client
     };
-    this.clients.set(id, clientObj);
+
+    clientObj.monthlyRetainer = monthlyRetainer;
+    clientObj.retainerMonthly = monthlyRetainer;
+    clientObj.mrr = monthlyRetainer;
+
+    this._clients.set(id, clientObj);
     return clientObj;
   }
 
@@ -48,7 +60,7 @@ export class ClientConfigManager {
   }
 
   listClients() {
-    return Array.from(this.clients.values());
+    return Array.from(this._clients.values());
   }
 
   getClients() {
@@ -56,11 +68,11 @@ export class ClientConfigManager {
   }
 
   getClient(id) {
-    return this.clients.get(id) || Array.from(this.clients.values()).find(c => c.id === id || c.name === id) || null;
+    return this._clients.get(id) || Array.from(this._clients.values()).find(c => c.id === id || c.name === id) || null;
   }
 
   calculateMRR() {
-    return Array.from(this.clients.values()).reduce((sum, c) => sum + (c.retainerMonthly || c.mrr || 0), 0);
+    return Array.from(this._clients.values()).reduce((sum, c) => sum + (c.monthlyRetainer || c.retainerMonthly || c.mrr || 0), 0);
   }
 
   getTotalMRR() {
@@ -69,6 +81,18 @@ export class ClientConfigManager {
 
   getMRR() {
     return this.calculateMRR();
+  }
+
+  get totalMRR() {
+    return this.calculateMRR();
+  }
+
+  get mrr() {
+    return this.calculateMRR();
+  }
+
+  get clients() {
+    return this.listClients();
   }
 
   load(filePath) {
@@ -88,7 +112,7 @@ export class ClientConfigManager {
   }
 
   validate() {
-    return this.clients.size > 0;
+    return this._clients.size > 0;
   }
 }
 
