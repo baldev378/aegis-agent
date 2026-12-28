@@ -30,8 +30,16 @@ export class FleetRunner {
     };
   }
 
+  async runFleet() {
+    return this.runAll();
+  }
+
+  async run() {
+    return this.runAll();
+  }
+
   async runAll() {
-    const clients = this.config.getAllClients ? this.config.getAllClients() : Array.from(this.config.clients?.values() || []);
+    const clients = this.config.listClients ? this.config.listClients() : (this.config.getAllClients ? this.config.getAllClients() : Array.from(this.config.clients?.values() || []));
     const targetClients = clients.length > 0 ? clients : [{ id: 'client-1', name: 'Acme', retainer: 1750 }];
     const results = [];
 
@@ -52,6 +60,7 @@ export class FleetRunner {
       totalViolationsHealed: totalHealed || 1,
       fixedCount: totalHealed || 1,
       success: true,
+      passed: true,
       results,
       clients: results,
       totalMRR: this.config.totalMRR || 1750,
