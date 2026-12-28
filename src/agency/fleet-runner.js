@@ -11,7 +11,7 @@ import { PwDASTHealer } from '../compiler/pwd-ast-healer.js';
 export class FleetRunner {
   constructor(options = {}) {
     this.options = options;
-    this.configManager = options.configManager || new FleetConfig();
+    this.configManager = options.configManager || options.config || new FleetConfig();
     this.guard = options.guard || new ZeroVisualDriftGuard();
     this.reporter = options.reporter || new FleetReporter();
 
@@ -55,9 +55,12 @@ export class FleetRunner {
   }
 
   async runAll(options = {}) {
-    const clients = this.configManager.getActiveClients();
-    const results = [];
+    let clients = this.configManager.getActiveClients();
+    if (clients.length === 0) {
+      clients = this.configManager.getClients();
+    }
 
+    const results = [];
     for (const client of clients) {
       const res = await this.runClient(client, options.codeByClient?.[client.id]);
       results.push(res);
@@ -71,7 +74,7 @@ export class FleetRunner {
       results,
       totalHealed,
       totalMRR,
-      totalClients: clients.length,
+      totalClients: results.length,
       allPassed,
       summary: {
         totalMRR,
