@@ -82,7 +82,8 @@ export function selectVariant(variants = [], epsilonOrOpts = 0.1) {
       variantId: 'control',
       selectedVariant: 'control',
       conversionRate: 0,
-      isExploration: false
+      isExploration: false,
+      toString() { return 'control'; }
     };
   }
 
@@ -197,7 +198,6 @@ export function injectDynamicVariants(code, variant = {}) {
 
   const variantId = variant.id || variant.variantId || 'variant_dynamic';
   let modified = false;
-
   let transformedCode = code;
 
   try {
@@ -235,7 +235,6 @@ export function injectDynamicVariants(code, variant = {}) {
     }
   }
 
-  // Dual compatibility: satisfies both `res.includes(...)` AND `{ code, modified } = res`
   const result = new String(transformedCode);
   result.code = transformedCode;
   result.transformedCode = transformedCode;
