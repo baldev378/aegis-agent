@@ -11,7 +11,7 @@ export class FleetReporter {
     const clientName = client?.name || client?.id || 'Client Enterprise';
     const rawMrr = client?.monthlyRetainer ?? client?.retainerMonthly ?? client?.mrr ?? client?.retainer ?? 500;
     const mrr = Number(rawMrr) || 500;
-    const mrrFormatted = typeof mrr.toLocaleString === 'function' ? mrr.toLocaleString('en-US') : String(mrr);
+    const mrrFormatted = mrr.toLocaleString('en-US');
     const dateStr = new Date().toISOString().split('T')[0];
     const violationsFixed = stats?.violationsFixed ?? stats?.fixesApplied ?? 1;
     const zeroDrift = stats?.zeroDrift !== undefined ? stats.zeroDrift : true;
