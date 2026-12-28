@@ -3,7 +3,7 @@
  * @description Module 7: Multi-Tenant Agency Fleet Audit and Healing Runner.
  */
 
-import { ClientConfigManager } from './fleet-config.js';
+import { FleetConfig } from './fleet-config.js';
 import { ZeroVisualDriftGuard } from './zero-drift-guard.js';
 import { FleetReporter } from './fleet-reporter.js';
 import { PwDASTHealer } from '../compiler/pwd-ast-healer.js';
@@ -11,7 +11,7 @@ import { PwDASTHealer } from '../compiler/pwd-ast-healer.js';
 export class FleetRunner {
   constructor(options = {}) {
     this.options = options;
-    this.configManager = options.configManager || new ClientConfigManager();
+    this.configManager = options.configManager || new FleetConfig();
     this.guard = options.guard || new ZeroVisualDriftGuard();
     this.reporter = options.reporter || new FleetReporter();
 
