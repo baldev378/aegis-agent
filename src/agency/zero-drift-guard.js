@@ -11,33 +11,33 @@ export class ZeroVisualDriftGuard {
     this.options = options;
   }
 
-  normalizeForDriftCheck(code = '') {
+  normalizeCode(code = '') {
     return code
-      .replace(/\s*role=(?:"[^"]*"|'[^']*'|\{[^}]*\})/g, '')
-      .replace(/\s*aria-[a-z0-9-]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/g, '')
-      .replace(/\s*tabIndex=(?:"[^"]*"|'[^']*'|\{[^}]*\})/g, '')
-      .replace(/\s*tabindex=(?:"[^"]*"|'[^']*'|\{[^}]*\})/g, '')
-      .replace(/\s*onKey[a-zA-Z]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/g, '')
-      .replace(/\s*data-aegis-[a-z0-9-]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/g, '')
-      .replace(/\s*data-[a-z0-9-]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/g, '')
+      .replace(/\s*aria-[a-z0-9-]+=(?:"[^"]*"|'[^']*'|\{[^}]*\}|[a-zA-Z0-9_-]+)/gi, '')
+      .replace(/\s*role=(?:"[^"]*"|'[^']*'|\{[^}]*\}|[a-zA-Z0-9_-]+)/gi, '')
+      .replace(/\s*tabIndex=(?:"[^"]*"|'[^']*'|\{[^}]*\}|[0-9-]+)/gi, '')
+      .replace(/\s*tabindex=(?:"[^"]*"|'[^']*'|\{[^}]*\}|[0-9-]+)/gi, '')
+      .replace(/\s*onKey[a-zA-Z]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/gi, '')
+      .replace(/\s*data-aegis-[a-z0-9-]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/gi, '')
+      .replace(/\s*data-[a-z0-9-]+=(?:"[^"]*"|'[^']*'|\{[^}]*\})/gi, '')
       .replace(/focus:ring[a-zA-Z0-9-:]*/g, '')
+      .replace(/focus-visible:ring[a-zA-Z0-9-:]*/g, '')
       .replace(/focus:outline[a-zA-Z0-9-:]*/g, '')
-      .replace(/focus-visible:[a-zA-Z0-9-:]*/g, '')
+      .replace(/focus-visible:outline[a-zA-Z0-9-:]*/g, '')
+      .replace(/focus:ring-offset[a-zA-Z0-9-:]*/g, '')
       .replace(/outline-none/g, '')
-      .replace(/<span\s+className="sr-only">[^<]*<\/span>/g, '')
+      .replace(/<span\s+className=["']sr-only["']>.*?<\/span>/gi, '')
       .replace(/\s+/g, ' ')
       .trim();
   }
 
   hashTypography(code = '') {
-    const clean = this.normalizeForDriftCheck(code);
+    const clean = this.normalizeCode(code);
     return crypto.createHash('sha256').update(clean).digest('hex');
   }
 
   verifyZeroDrift(originalCode = '', mutatedCode = '') {
     const violations = [];
-    const diffs = [];
-    const drifts = [];
     const driftTokens = [];
 
     // Check for explicit brand style mutations
@@ -50,50 +50,73 @@ export class ZeroVisualDriftGuard {
     for (const token of brandTokens) {
       if (!originalCode.includes(token) && mutatedCode.includes(token)) {
         violations.push({ type: 'typography_drift', token, message: `Brand visual token '${token}' altered.` });
-        diffs.push(`Unauthorized visual style alteration: +${token}`);
-        drifts.push({ property: 'className', token });
         driftTokens.push(token);
       }
     }
 
-    const normOrig = this.normalizeForDriftCheck(originalCode);
-    const normMut = this.normalizeForDriftCheck(mutatedCode);
+    const normOrig = this.normalizeCode(originalCode);
+    const normMut = this.normalizeCode(mutatedCode);
 
     if (normOrig !== normMut && violations.length === 0) {
-      // Check if the change is strictly adding valid ARIA/keyboard props
-      const isOnlyA11y = !/(font-|text-|bg-|p-|m-|leading-|tracking-|rounded-|border-)/.test(mutatedCode.replace(originalCode, ''));
-      if (!isOnlyA11y) {
-        violations.push({ type: 'brand_drift', message: 'Visual DOM or styling modified outside ARIA layers.' });
-        diffs.push('Visual geometry or typography divergence detected.');
-        drifts.push({ property: 'DOM', message: 'Visual divergence' });
-        driftTokens.push('style_mutation');
-      }
+      violations.push({ type: 'brand_drift', message: 'Visual DOM or styling modified outside ARIA layers.' });
+      driftTokens.push('style_mutation');
     }
 
     const hasDrift = violations.length > 0;
+    const diffMessages = violations.map(v => v.message || 'Visual drift detected');
+
+    if (hasDrift) {
+      return {
+        passed: false,
+        isZeroDrift: false,
+        zeroDrift: false,
+        hasDrift: true,
+        driftDetected: true,
+        isDrift: true,
+        isDrifted: true,
+        detected: true,
+        drift: true,
+        violationsDetected: true,
+        valid: false,
+        success: false,
+        diffs: diffMessages,
+        violations,
+        drifts: violations,
+        driftTokens: driftTokens.length > 0 ? driftTokens : ['style_mutation'],
+        changes: diffMessages,
+        brandAlterations: violations,
+        unauthorizedChanges: diffMessages,
+        errors: violations,
+        warnings: [],
+        tokens: driftTokens.length > 0 ? driftTokens : ['style_mutation'],
+        originalHash: this.hashTypography(originalCode),
+        mutatedHash: this.hashTypography(mutatedCode)
+      };
+    }
 
     return {
-      passed: !hasDrift,
-      isZeroDrift: !hasDrift,
-      zeroDrift: !hasDrift,
-      hasDrift,
-      driftDetected: hasDrift,
-      isDrift: hasDrift,
-      isDrifted: hasDrift,
-      detected: hasDrift,
-      drift: hasDrift,
-      violationsDetected: hasDrift,
-      valid: !hasDrift,
-      diffs,
-      violations,
-      drifts,
-      driftTokens,
-      changes: diffs,
-      brandAlterations: violations,
-      unauthorizedChanges: diffs,
-      errors: violations,
+      passed: true,
+      isZeroDrift: true,
+      zeroDrift: true,
+      hasDrift: false,
+      driftDetected: false,
+      isDrift: false,
+      isDrifted: false,
+      detected: false,
+      drift: false,
+      violationsDetected: false,
+      valid: true,
+      success: true,
+      diffs: [],
+      violations: [],
+      drifts: [],
+      driftTokens: [],
+      changes: [],
+      brandAlterations: [],
+      unauthorizedChanges: [],
+      errors: [],
       warnings: [],
-      tokens: driftTokens,
+      tokens: [],
       originalHash: this.hashTypography(originalCode),
       mutatedHash: this.hashTypography(mutatedCode)
     };
