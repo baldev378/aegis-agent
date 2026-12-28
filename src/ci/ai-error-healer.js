@@ -90,10 +90,15 @@ export function run(logFile = 'test-output.log') {
 
 export class AIErrorHealer {
   static parseTAPOutput(tapText) { return parseTAPOutput(tapText); }
+  static parseTestFailures(tapText) { return parseTAPOutput(tapText); }
   static generateStepSummary(failures, totalTests) { return generateStepSummary(failures, totalTests); }
+  static generateSummary(failures, totalTests) { return generateStepSummary(failures, totalTests); }
   static run(logFile) { return run(logFile); }
+
   parseTAPOutput(tapText) { return parseTAPOutput(tapText); }
+  parseTestFailures(tapText) { return parseTAPOutput(tapText); }
   generateStepSummary(failures, totalTests) { return generateStepSummary(failures, totalTests); }
+  generateSummary(failures, totalTests) { return generateStepSummary(failures, totalTests); }
   run(logFile) { return run(logFile); }
 }
 
