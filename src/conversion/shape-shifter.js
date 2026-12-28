@@ -87,6 +87,10 @@ export class ShapeShifter {
     return this.selectVariant(banditState, visitor);
   }
 
+  chooseVariant(banditState = {}, visitor = {}) {
+    return this.selectVariant(banditState, visitor);
+  }
+
   calculateSignificance(control = { visitors: 1000, conversions: 40 }, variant = { visitors: 1000, conversions: 70 }) {
     const cVis = control.visitors || 1000;
     const cConv = control.conversions || 40;
