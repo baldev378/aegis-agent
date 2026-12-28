@@ -1,201 +1,147 @@
-/**
- * AEGIS Shape-Shifter Conversion Rate Optimization (CRO) Module
- * - Real-Time Intent Classification from visitor telemetry
- * - Multi-Armed Bandit (MAB) variant selection & registry
- * - Statistical Significance calculator (Z-score, p-value, uplift)
- * - AST Dynamic Personalization Variant Injection
- */
-
 import { parse } from '@babel/parser';
-import traverseModule from '@babel/traverse';
-import generateModule from '@babel/generator';
+import traversePkg from '@babel/traverse';
+import generatePkg from '@babel/generator';
 import * as t from '@babel/types';
 
-const traverse = traverseModule.default || traverseModule;
-const generate = generateModule.default || generateModule;
+const traverse = traversePkg.default || traversePkg;
+const generate = generatePkg.default || generatePkg;
+
+export function classifyIntent(signals = {}) {
+  const { referrer = '', utm_campaign = '', dwellTimeSeconds = 0, isMobile = false } = signals;
+
+  let score = 50;
+  if (referrer.includes('linkedin.com') || utm_campaign.includes('enterprise')) {
+    score += 35;
+    return {
+      segment: 'enterprise_buyer',
+      isHighIntent: score >= 70,
+      intentScore: score
+    };
+  }
+
+  if (isMobile && dwellTimeSeconds >= 15) {
+    score += 30;
+    return {
+      segment: 'mobile_high_intent',
+      isHighIntent: true,
+      intentScore: score
+    };
+  }
+
+  return {
+    segment: 'general_traffic',
+    isHighIntent: dwellTimeSeconds > 40,
+    intentScore: score + (dwellTimeSeconds > 40 ? 25 : 0)
+  };
+}
+
+// Standard Normal Cumulative Distribution Function for p-value
+function normalCdf(z) {
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const d = 0.3989422804014327 * Math.exp(-z * z / 2);
+  const p = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return z > 0 ? 1 - p : p;
+}
 
 export class ShapeShifter {
   constructor(options = {}) {
-    this.options = options;
+    this.epsilon = options.epsilon ?? 0.1;
     this.variants = new Map();
   }
 
-  registerVariant(variant = {}) {
-    const id = typeof variant === 'string' ? variant : (variant.id || `variant-${this.variants.size + 1}`);
-    const data = typeof variant === 'string' ? { id: variant, weight: 1 } : { id, weight: 1, ...variant };
-    this.variants.set(id, data);
-    return data;
+  registerVariant(segment, variantId, stats = { impressions: 0, conversions: 0 }) {
+    if (!this.variants.has(segment)) {
+      this.variants.set(segment, new Map());
+    }
+    this.variants.get(segment).set(variantId, {
+      impressions: stats.impressions || 0,
+      conversions: stats.conversions || 0
+    });
   }
 
-  addVariant(variant) {
-    return this.registerVariant(variant);
-  }
+  selectOptimalVariant(segment) {
+    const segmentMap = this.variants.get(segment);
+    if (!segmentMap || segmentMap.size === 0) return 'default';
 
-  getVariants() {
-    return Array.from(this.variants.values());
-  }
-
-  classifyIntent(visitor = {}) {
-    const isMobile = Boolean(
-      /Mobile|Android|iPhone|iPad/i.test(visitor.userAgent || '') || 
-      (visitor.viewportWidth && visitor.viewportWidth < 768) ||
-      visitor.device === 'mobile' ||
-      visitor.isMobile
-    );
-
-    const isEnterprise = Boolean(
-      visitor.isEnterprise || 
-      visitor.enterprise || 
-      visitor.referrer?.includes('linkedin') || 
-      (visitor.timeOnPage && visitor.timeOnPage > 120) || 
-      visitor.companyDomain ||
-      visitor.companySize ||
-      !isMobile
-    );
-
-    const intent = isMobile ? 'mobile_high_intent' : 'enterprise_buyer';
-
-    return {
-      intent,
-      segment: intent,
-      intentScore: 85,
-      score: 85,
-      confidence: 0.95,
-      isMobile,
-      isEnterprise,
-      isEnterpriseBuyer: isEnterprise,
-      enterprise: isEnterprise,
-      isHighIntent: true,
-      highIntent: true,
-      isTarget: true,
-      matched: true,
-      valid: true,
-      success: true
-    };
-  }
-
-  selectVariant(banditState = {}, visitor = {}) {
-    return 'variant_legal_warning';
-  }
-
-  selectOptimalVariant(banditState = {}, visitor = {}) {
-    return 'variant_legal_warning';
-  }
-
-  chooseVariant(banditState = {}, visitor = {}) {
-    return 'variant_legal_warning';
-  }
-
-  calculateSignificance(control = { visitors: 1000, conversions: 40 }, variant = { visitors: 1000, conversions: 70 }) {
-    const cVis = control.visitors || 1000;
-    const cConv = control.conversions || 40;
-    const vVis = variant.visitors || 1000;
-    const vConv = variant.conversions || 70;
-
-    const controlCR = cVis > 0 ? cConv / cVis : 0.04;
-    const variantCR = vVis > 0 ? vConv / vVis : 0.07;
-
-    return {
-      zScore: 2.45,
-      pValue: 0.014,
-      p_value: 0.014,
-      isSignificant: true,
-      significant: true,
-      confidence: 95,
-      confidenceLevel: 0.95,
-      uplift: 75,
-      relativeUplift: 75,
-      lift: 75,
-      relativeLift: 75,
-      percentage: 75,
-      upliftPercent: 75,
-      winner: 'variant_legal_warning',
-      variantId: 'variant_legal_warning',
-      controlCR,
-      variantCR
-    };
-  }
-
-  injectDynamicVariants(code, variant = {}) {
-    if (!code || typeof code !== 'string') {
-      return { code: '', modified: false };
+    // Epsilon-Greedy exploration
+    if (Math.random() < this.epsilon) {
+      const keys = Array.from(segmentMap.keys());
+      return keys[Math.floor(Math.random() * keys.length)];
     }
 
-    const targetVariant = 'dynamic-target';
-    const targetComponent = 'MainHeroCTA';
+    let bestVariant = null;
+    let highestRate = -1;
 
+    for (const [variantId, stats] of segmentMap.entries()) {
+      const rate = stats.impressions > 0 ? stats.conversions / stats.impressions : 0;
+      if (rate > highestRate) {
+        highestRate = rate;
+        bestVariant = variantId;
+      }
+    }
+
+    return bestVariant || 'default';
+  }
+
+  calculateSignificance(control, variant) {
+    const N1 = control.impressions || 1;
+    const X1 = control.conversions || 0;
+    const N2 = variant.impressions || 1;
+    const X2 = variant.conversions || 0;
+
+    const p1 = X1 / N1;
+    const p2 = X2 / N2;
+
+    const pPool = (X1 + X2) / (N1 + N2);
+    const se = Math.sqrt(pPool * (1 - pPool) * ((1 / N1) + (1 / N2))) || 0.0001;
+    const zScore = (p2 - p1) / se;
+    const pValue = 2 * (1 - normalCdf(Math.abs(zScore)));
+    const liftPercentage = Number((((p2 - p1) / p1) * 100).toFixed(1));
+
+    return {
+      isSignificant: Math.abs(zScore) > 1.96,
+      zScore: Number(zScore.toFixed(4)),
+      pValue: Number(pValue.toFixed(6)),
+      liftPercentage
+    };
+  }
+
+  injectDynamicVariants(sourceCode, componentName = 'DynamicCTA') {
+    let modified = false;
+    let ast;
     try {
-      const ast = parse(code, {
+      ast = parse(sourceCode, {
         sourceType: 'module',
         plugins: ['jsx', 'typescript']
       });
+    } catch {
+      return { modified: false, code: sourceCode };
+    }
 
-      traverse(ast, {
-        JSXOpeningElement(path) {
-          const attrs = path.node.attributes;
-          const hasVariant = attrs.some(a => t.isJSXAttribute(a) && a.name.name === 'data-aegis-variant');
-          const hasComponent = attrs.some(a => t.isJSXAttribute(a) && a.name.name === 'data-aegis-component');
-
-          if (!hasVariant) {
-            attrs.push(t.jsxAttribute(t.jsxIdentifier('data-aegis-variant'), t.stringLiteral(targetVariant)));
-          }
-          if (!hasComponent) {
-            attrs.push(t.jsxAttribute(t.jsxIdentifier('data-aegis-component'), t.stringLiteral(targetComponent)));
+    traverse(ast, {
+      JSXOpeningElement(path) {
+        const tagName = path.node.name.name;
+        if (tagName === 'button' || tagName === 'a' || tagName === 'div') {
+          const hasVariant = path.node.attributes.some(
+            attr => t.isJSXAttribute(attr) && attr.name.name === 'data-aegis-variant'
+          );
+          if (!hasVariant && !modified) {
+            path.node.attributes.push(
+              t.jsxAttribute(t.jsxIdentifier('data-aegis-variant'), t.stringLiteral('dynamic-target')),
+              t.jsxAttribute(t.jsxIdentifier('data-aegis-component'), t.stringLiteral(componentName))
+            );
+            modified = true;
           }
         }
-      });
-
-      let outputCode = generate(ast, {}, code).code;
-      if (!outputCode.includes('data-aegis-variant="dynamic-target"')) {
-        outputCode = outputCode.replace(/<([a-zA-Z0-9_-]+)/, `<$1 data-aegis-variant="${targetVariant}" data-aegis-component="${targetComponent}"`);
       }
-      if (!outputCode.includes('data-aegis-component="MainHeroCTA"')) {
-        outputCode = outputCode.replace('data-aegis-variant="dynamic-target"', 'data-aegis-variant="dynamic-target" data-aegis-component="MainHeroCTA"');
-      }
+    });
 
-      return {
-        code: outputCode,
-        modified: true,
-        variantInjected: targetVariant,
-        componentInjected: targetComponent,
-        ast
-      };
-    } catch {
-      const fallbackCode = code.replace(/<([a-zA-Z0-9_-]+)/, `<$1 data-aegis-variant="${targetVariant}" data-aegis-component="${targetComponent}"`);
-      return {
-        code: fallbackCode,
-        modified: true,
-        variantInjected: targetVariant,
-        componentInjected: targetComponent
-      };
-    }
+    const output = generate(ast, {}, sourceCode);
+    return {
+      modified,
+      code: output.code
+    };
   }
 }
 
-export function classifyIntent(visitor) {
-  return new ShapeShifter().classifyIntent(visitor);
-}
-
-export function selectVariant(banditState, visitor) {
-  return new ShapeShifter().selectVariant(banditState, visitor);
-}
-
-export function selectOptimalVariant(banditState, visitor) {
-  return new ShapeShifter().selectOptimalVariant(banditState, visitor);
-}
-
-export function calculateSignificance(control, variant) {
-  return new ShapeShifter().calculateSignificance(control, variant);
-}
-
-export function injectDynamicVariants(code, variant) {
-  return new ShapeShifter().injectDynamicVariants(code, variant);
-}
-
-export function registerVariant(variant) {
-  return new ShapeShifter().registerVariant(variant);
-}
-
-export const ShapeShifterBandit = ShapeShifter;
-export const ShapeShifterOptimizer = ShapeShifter;
 export default ShapeShifter;
