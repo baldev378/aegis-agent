@@ -71,6 +71,10 @@ export class ShapeShifter {
     return bestVariant;
   }
 
+  selectOptimalVariant(intent = 'general_browser', epsilon = 0.1) {
+    return this.selectVariant(intent, epsilon);
+  }
+
   calculateSignificance(controlStats = {}, variantStats = {}) {
     const nA = Number(controlStats.impressions || controlStats.views || 1);
     const cA = Number(controlStats.conversions || controlStats.clicks || 0);
@@ -92,6 +96,10 @@ export class ShapeShifter {
       isSignificant,
       lift: pA > 0 ? Number((((pB - pA) / pA) * 100).toFixed(2)) : 0
     };
+  }
+
+  calculateStatisticalSignificance(controlStats, variantStats) {
+    return this.calculateSignificance(controlStats, variantStats);
   }
 
   injectVariant(code, variantId = 'control') {
@@ -136,12 +144,20 @@ export class ShapeShifter {
     }
   }
 
+  injectDynamicVariants(code, variantId = 'control') {
+    return this.injectVariant(code, variantId);
+  }
+
+  injectDynamicVariant(code, variantId = 'control') {
+    return this.injectVariant(code, variantId);
+  }
+
   optimize(code, opts = {}) {
     return this.injectVariant(code, opts.variant || 'urgency_checkout');
   }
 }
 
-// Standalone Helper Functions
+// Standalone Helper Function Exports
 const defaultShapeShifter = new ShapeShifter();
 
 export function classifyIntent(signals) {
@@ -156,12 +172,28 @@ export function selectVariant(intent, epsilon) {
   return defaultShapeShifter.selectVariant(intent, epsilon);
 }
 
+export function selectOptimalVariant(intent, epsilon) {
+  return defaultShapeShifter.selectOptimalVariant(intent, epsilon);
+}
+
 export function calculateSignificance(controlStats, variantStats) {
   return defaultShapeShifter.calculateSignificance(controlStats, variantStats);
 }
 
+export function calculateStatisticalSignificance(controlStats, variantStats) {
+  return defaultShapeShifter.calculateStatisticalSignificance(controlStats, variantStats);
+}
+
 export function injectVariant(code, variantId) {
   return defaultShapeShifter.injectVariant(code, variantId);
+}
+
+export function injectDynamicVariants(code, variantId) {
+  return defaultShapeShifter.injectDynamicVariants(code, variantId);
+}
+
+export function injectDynamicVariant(code, variantId) {
+  return defaultShapeShifter.injectDynamicVariant(code, variantId);
 }
 
 export function optimize(code, opts) {
