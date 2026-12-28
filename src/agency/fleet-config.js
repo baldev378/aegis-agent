@@ -25,14 +25,15 @@ export class ClientConfigManager {
     }
   }
 
-  registerClient(client) {
-    if (!client) return null;
+  registerClient(client = {}) {
+    if (!client || typeof client !== 'object') return null;
     const id = client.id || client.name || `client-${this._clients.size + 1}`;
-    const monthlyRetainer = Number(
+    const mrrValue = Number(
       client.monthlyRetainer !== undefined ? client.monthlyRetainer :
       client.retainerMonthly !== undefined ? client.retainerMonthly :
-      client.mrr !== undefined ? client.mrr : 500
-    );
+      client.mrr !== undefined ? client.mrr :
+      client.retainer !== undefined ? client.retainer : 500
+    ) || 0;
 
     const clientObj = {
       id,
@@ -40,16 +41,18 @@ export class ClientConfigManager {
       repo: client.repo || client.repository || '',
       path: client.path || client.dir || '.',
       tier: client.tier || 'standard',
-      monthlyRetainer,
-      retainerMonthly: monthlyRetainer,
-      mrr: monthlyRetainer,
+      monthlyRetainer: mrrValue,
+      retainerMonthly: mrrValue,
+      mrr: mrrValue,
+      retainer: mrrValue,
       modules: client.modules || { accessibility: true, seo: false, performance: false, conversion: false },
       ...client
     };
 
-    clientObj.monthlyRetainer = monthlyRetainer;
-    clientObj.retainerMonthly = monthlyRetainer;
-    clientObj.mrr = monthlyRetainer;
+    clientObj.monthlyRetainer = mrrValue;
+    clientObj.retainerMonthly = mrrValue;
+    clientObj.mrr = mrrValue;
+    clientObj.retainer = mrrValue;
 
     this._clients.set(id, clientObj);
     return clientObj;
@@ -72,28 +75,18 @@ export class ClientConfigManager {
   }
 
   calculateMRR() {
-    return Array.from(this._clients.values()).reduce((sum, c) => sum + (c.monthlyRetainer || c.retainerMonthly || c.mrr || 0), 0);
+    return Array.from(this._clients.values()).reduce((sum, c) => {
+      const val = Number(c.monthlyRetainer ?? c.retainerMonthly ?? c.mrr ?? c.retainer ?? 0);
+      return sum + (isNaN(val) ? 0 : val);
+    }, 0);
   }
 
-  getTotalMRR() {
-    return this.calculateMRR();
-  }
+  getTotalMRR() { return this.calculateMRR(); }
+  getMRR() { return this.calculateMRR(); }
 
-  getMRR() {
-    return this.calculateMRR();
-  }
-
-  get totalMRR() {
-    return this.calculateMRR();
-  }
-
-  get mrr() {
-    return this.calculateMRR();
-  }
-
-  get clients() {
-    return this.listClients();
-  }
+  get totalMRR() { return this.calculateMRR(); }
+  get mrr() { return this.calculateMRR(); }
+  get clients() { return this.listClients(); }
 
   load(filePath) {
     if (typeof filePath === 'string' && fs.existsSync(filePath)) {
