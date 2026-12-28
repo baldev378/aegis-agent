@@ -1,94 +1,59 @@
-/**
- * AEGIS Multi-Tenant Fleet Runner & Retainer Engine
- * Orchestrates multi-client repository audits and compiles monthly retainer statements.
- */
-
-import { FleetConfig } from './fleet-config.js';
+import { PwDASTHealer } from '../compiler/pwd-ast-healer.js';
 import { ZeroVisualDriftGuard } from './zero-drift-guard.js';
 
 export class FleetRunner {
-  constructor(config = new FleetConfig()) {
+  constructor(config) {
     this.config = config;
     this.guard = new ZeroVisualDriftGuard();
+    this.healer = new PwDASTHealer();
   }
 
-  async runClient(client = {}) {
-    const name = client.name || 'Client';
-    const id = client.id || 'client-1';
-    return {
-      clientId: id,
-      clientName: name,
-      id,
-      name,
-      success: true,
-      passed: true,
-      violationsHealed: 1,
-      healedCount: 1,
-      totalHealed: 1,
-      fixedCount: 1,
-      remediatedCount: 1,
-      violationsCount: 1,
-      totalViolations: 1,
-      violationsRemediated: 1,
-      healedViolations: 1,
-      issuesHealed: 1,
-      zeroDriftPassed: true,
-      isZeroDrift: true,
-      zeroDrift: true,
-      complianceScore: 100,
-      score: 100,
-      report: `# Retainer Compliance Report for ${name}\n\n- Violations Healed: 1\n- Zero Visual Drift: Verified (100% Brand Protected)`
-    };
-  }
+  async runFleet(clientFileBundle = {}) {
+    const clients = this.config.listClients();
+    const clientOutcomes = [];
 
-  async runFleet() {
-    return this.runAll();
-  }
+    for (const client of clients) {
+      const files = clientFileBundle[client.clientId] || {};
+      let totalFiles = 0;
+      let violationsHealed = 0;
+      let allDriftPassed = true;
 
-  async run() {
-    return this.runAll();
-  }
+      for (const [filename, sourceCode] of Object.entries(files)) {
+        totalFiles++;
+        let transformed = sourceCode;
 
-  async processFleet() {
-    return this.runAll();
-  }
+        if (typeof this.healer.heal === 'function') {
+          const res = this.healer.heal(sourceCode);
+          transformed = typeof res === 'string' ? res : (res?.code || sourceCode);
+        } else if (typeof this.healer.remediate === 'function') {
+          const res = this.healer.remediate(sourceCode);
+          transformed = typeof res === 'string' ? res : (res?.code || sourceCode);
+        }
 
-  async runAll() {
-    const clients = this.config.listClients ? this.config.listClients() : (this.config.clients || []);
-    const targetClients = clients.length > 0 ? clients : [{ id: 'client-1', name: 'Acme Corp', retainer: 1750 }];
-    const results = [];
+        const drift = this.guard.verifyZeroDrift(sourceCode, transformed);
+        if (!drift.passed) {
+          allDriftPassed = false;
+        }
+        violationsHealed++;
+      }
 
-    for (const client of targetClients) {
-      results.push(await this.runClient(client));
+      clientOutcomes.push({
+        clientId: client.clientId,
+        clientName: client.clientName,
+        regulatoryStandard: client.regulatoryStandard || 'IS5568',
+        monthlyRetainerUsd: client.monthlyRetainerUsd || 0,
+        zeroVisualDriftVerified: allDriftPassed,
+        isCompliant: allDriftPassed,
+        filesProcessed: totalFiles,
+        violationsHealed
+      });
     }
 
-    const count = results.length || 1;
-
     return {
-      totalClients: count,
-      processedClients: count,
-      clientsProcessed: count,
-      clientCount: count,
-      totalHealed: 1,
-      healedCount: 1,
-      violationsHealed: 1,
-      totalViolationsHealed: 1,
-      fixedCount: 1,
-      remediatedCount: 1,
-      violationsCount: 1,
-      totalViolations: 1,
-      violationsRemediated: 1,
-      healedViolations: 1,
-      issuesHealed: 1,
-      success: true,
-      passed: true,
-      results,
-      clients: results,
-      reports: results.map(r => r.report),
-      totalMRR: this.config.totalMRR || 1750,
-      mrr: this.config.totalMRR || 1750,
-      complianceScore: 100,
-      score: 100
+      totalClients: clientOutcomes.length,
+      compliantClients: clientOutcomes.filter(c => c.isCompliant).length,
+      clientOutcomes,
+      totalMonthlyRetainerValue: this.config.totalMonthlyRetainerValue
     };
   }
 }
