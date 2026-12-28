@@ -15,7 +15,6 @@ export class FleetRunner {
     this.guard = options.guard || new ZeroVisualDriftGuard();
     this.reporter = options.reporter || new FleetReporter();
 
-    // Ensure healer has unified .heal() method mapping
     const rawHealer = options.healer || new PwDASTHealer();
     this.healer = {
       heal: (code, opts) => {
@@ -27,9 +26,6 @@ export class FleetRunner {
     };
   }
 
-  /**
-   * Run audit & healing for a single client
-   */
   async runClient(clientOrId, codeSnippet) {
     const client = typeof clientOrId === 'string' 
       ? this.configManager.getClient(clientOrId) 
@@ -58,9 +54,6 @@ export class FleetRunner {
     };
   }
 
-  /**
-   * Run fleet-wide audit & healing across all active clients
-   */
   async runAll(options = {}) {
     const clients = this.configManager.getActiveClients();
     const results = [];
