@@ -12,13 +12,11 @@ jobs:
     name: Autonomous Multi-Pillar Test Suite Audit
     runs-on: ubuntu-latest
 
-   # Strict Enterprise Security Sandbox in .github/workflows/aegis-audit.yml
-permissions:
-  contents: read          # Can only read source code
-  pull-requests: write   # Can only open PRs for human developers to approve
-  issues: write          # Can comment diagnostics on issues
-  actions: none          # Cannot touch other workflow jobs
-  security-events: none  # Cannot modify security alerts
+    # Strict Enterprise Security Sandbox
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
 
     steps:
       - name: Checkout Repository
@@ -37,7 +35,6 @@ permissions:
         id: test_runner
         run: |
           set -o pipefail
-          # Run all 15 test suites and stream output
           node --test test/*.test.js 2>&1 | tee test-output.log
         continue-on-error: true
 
