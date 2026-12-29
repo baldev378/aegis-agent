@@ -12,9 +12,13 @@ jobs:
     name: Autonomous Multi-Pillar Test Suite Audit
     runs-on: ubuntu-latest
 
-    permissions:
-      contents: write
-      pull-requests: write
+   # Strict Enterprise Security Sandbox in .github/workflows/aegis-audit.yml
+permissions:
+  contents: read          # Can only read source code
+  pull-requests: write   # Can only open PRs for human developers to approve
+  issues: write          # Can comment diagnostics on issues
+  actions: none          # Cannot touch other workflow jobs
+  security-events: none  # Cannot modify security alerts
 
     steps:
       - name: Checkout Repository
